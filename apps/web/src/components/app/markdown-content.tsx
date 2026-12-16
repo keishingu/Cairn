@@ -8,7 +8,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import Link from 'next/link'
-import { insertLineTaskMarkers, LINE_TASK_MARKER_CLOSE, LINE_TASK_MARKER_OPEN, removeLineTaskMarkers } from '@cairn/shared'
+import { insertBlankLineSpacers, insertLineTaskMarkers, LINE_TASK_MARKER_CLOSE, LINE_TASK_MARKER_OPEN, removeLineTaskMarkers } from '@cairn/shared'
 import { useT } from '@/components/locale-provider'
 import { Icon } from './primitives'
 import { MermaidDiagram } from './mermaid-diagram'
@@ -166,6 +166,11 @@ interface MarkdownContentProps {
 
 const EXTERNAL_LINK = /^(?:https?:\/\/|mailto:)/i
 
+// 入力した空行を詰めずに表示する（モバイルの mobile-markdown-source と同じ規則）
+function remarkBlankLines() {
+  return (tree: Parameters<typeof insertBlankLineSpacers>[0]) => insertBlankLineSpacers(tree)
+}
+
 // メッセージ一覧では最大100件が同時に描画され、その各行で react-markdown（remark 一式）の
 // パースが走る。入力欄のキーストロークなど親の再レンダーごとに全件を再パースするとモバイルの
 // WebView ではメインスレッドが数百ms〜秒単位でブロックされ、スクロール・タブ切替が固まる。
@@ -183,7 +188,7 @@ export const MarkdownContent = React.memo(function MarkdownContent({ content, fo
 
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkBreaks]}
+      remarkPlugins={[remarkGfm, remarkBreaks, remarkBlankLines]}
       components={{
         p: ({ children }) => (
           <p style={{ margin: '0 0 4px', lineHeight }}>{processChildren(children, t, mentionNames, lineTasks, external)}</p>
