@@ -3,7 +3,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm'
 import { toMarkdown } from 'mdast-util-to-markdown'
 import { gfm } from 'micromark-extension-gfm'
-import { removeLineTaskMarkers, splitLineTaskMarkers } from '@cairn/shared'
+import { insertBlankLineSpacers, removeLineTaskMarkers, splitLineTaskMarkers } from '@cairn/shared'
 
 // react-native-enriched-markdown はネイティブの md4c でパースするため、JS からパーサーへ
 // 規則を足せない。Cairn 固有の表示規則は、Web（react-markdown + remark-gfm）と同じパーサーで
@@ -175,6 +175,9 @@ export function toEnrichedMarkdown(content: string, options: Options): string {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()],
   })
+  // md4c も連続する空行をまとめるため、入力した空行を段落として差し込む（Web と同じ規則）。
+  // 置き換えたノードは位置情報を持たないため、変換より前に行う
+  insertBlankLineSpacers(tree)
   transformChildren(tree, options, false)
 
   const markdown = toMarkdown(tree, {

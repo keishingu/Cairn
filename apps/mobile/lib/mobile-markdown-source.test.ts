@@ -3,6 +3,7 @@ import { insertLineTaskMarkers } from '@cairn/shared'
 import { hasHorizontalScrollBlock, isMentionLink, splitMermaidSegments, taskIdFromLink, toEnrichedMarkdown } from './mobile-markdown-source'
 
 const WJ = '⁠'
+const NBSP = '\u00a0'
 const names: Record<string, string> = { 'user-1': '山田 太郎' }
 
 function convert(content: string) {
@@ -48,11 +49,11 @@ describe('toEnrichedMarkdown', () => {
     expect(convert('see arr[0 and <@user-1>')).toBe('see arr\\[0 and [@山田 太郎](cairn-mention:user-1)')
     expect(convert('`<@user-1> a || b`')).toBe('`<@user-1> a || b`')
     expect(convert('```\n<@user-1>\n```\n\n<@user-1>')).toBe(
-      '```\n<@user-1>\n```\n\n[@山田 太郎](cairn-mention:user-1)',
+      '```\n<@user-1>\n```\n\n' + `${NBSP}\n\n[@山田 太郎](cairn-mention:user-1)`,
     )
     // 定義に見える行がコードの中にあれば参照リンクにならず、メンションはリンクになる
     expect(convert('[ask <@user-1>]\n\n```\n[ask <@user-1>]: /tasks/1\n```')).toBe(
-      '\\[ask [@山田 太郎](cairn-mention:user-1)]\n\n```\n[ask <@user-1>]: /tasks/1\n```',
+      `\\[ask [@山田 太郎](cairn-mention:user-1)]\n\n${NBSP}\n\n` + '```\n[ask <@user-1>]: /tasks/1\n```',
     )
   })
 
@@ -131,7 +132,7 @@ describe('toEnrichedMarkdown', () => {
 
   test('改行・見出し・タスクリスト・引用と強調は構文を保って書き戻す', () => {
     expect(convert('1行目\n2行目')).toBe('1行目\n2行目')
-    expect(convert('# 見出し\n\n- [ ] todo\n- [x] done')).toBe('# 見出し\n\n- [ ] todo\n- [x] done')
+    expect(convert('# 見出し\n\n- [ ] todo\n- [x] done')).toBe(`# 見出し\n\n${NBSP}\n\n- [ ] todo\n- [x] done`)
     expect(convert('> 引用 *強調* _斜体_ ~~取消~~')).toBe('> 引用 *強調* *斜体* ~~取消~~')
   })
 
@@ -184,7 +185,7 @@ describe('行末のタスクラベル', () => {
 
   test('リスト項目と段落の行末に、タスクを開くリンクを付ける', () => {
     expect(withLabels('前置き\n- 買い出し\n\n段落')).toBe(
-      '前置き\n\n- 買い出し [✓ タスク](cairn-task:task-1)\n\n段落 [☑ タスク](cairn-task-done:task-2)',
+      `前置き\n\n- 買い出し [✓ タスク](cairn-task:task-1)\n\n${NBSP}\n\n段落 [☑ タスク](cairn-task-done:task-2)`,
     )
   })
 
@@ -234,5 +235,16 @@ describe('hasHorizontalScrollBlock', () => {
 
   test('リストの中の mermaid はコードブロックとして検出する', () => {
     expect(hasHorizontalScrollBlock('- 図\n\n  ```mermaid\n  graph TD\n  ```')).toBe(true)
+  })
+})
+
+describe('toEnrichedMarkdown の空行', () => {
+  test('入力した空行を詰めず、空行1行ごとに改行しない空白の段落にする', () => {
+    expect(convert('a\n\nb')).toBe(`a\n\n${NBSP}\n\nb`)
+    expect(convert('a\n\n\n\nb')).toBe(`a\n\n${NBSP}\n\n${NBSP}\n\n${NBSP}\n\nb`)
+  })
+
+  test('参照リンクの定義の前後には空行を足さない', () => {
+    expect(convert('[a]\n\n[a]: /tasks/1')).toBe('[a]\n\n[a]: /tasks/1')
   })
 })
