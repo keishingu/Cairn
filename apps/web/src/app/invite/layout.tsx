@@ -7,7 +7,7 @@ import { readRequestLocale } from '@/lib/i18n/request-locale'
 
 export async function generateMetadata(): Promise<Metadata> {
   const { locale } = await readRequestLocale()
-  return { title: translate(locale, 'Cairn - Invite') }
+  return { title: translate(locale, 'Cairn - Invite'), robots: { index: false } }
 }
 
 export default function InviteLayout({ children }: { children: React.ReactNode }) {
