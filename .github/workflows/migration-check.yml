@@ -40,6 +40,9 @@ jobs:
         with:
           version: 2.121.0
 
+      - name: Reject duplicate migration versions
+        run: bash supabase/checks/unique-migration-versions.sh
+
       - name: Reject edits to existing migrations
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
