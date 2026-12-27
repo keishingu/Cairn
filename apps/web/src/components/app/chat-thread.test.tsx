@@ -998,7 +998,7 @@ describe('リアクションした人の表示', () => {
     expect(dialog).toHaveTextContent('メンバー12')
   })
 
-  it('幅が十分あるPCでは、2人までの名前と残り人数をチップに出し、全員見えていればツールチップを出さない', async () => {
+  it('幅が十分あるPCでは、3人までは全員、4人以上は2人の名前と残り人数をチップに出し、全員見えていればツールチップを出さない', async () => {
     const user = userEvent.setup()
     const message = (
       <ChatMessage
@@ -1013,6 +1013,7 @@ describe('リアクションした人の表示', () => {
         reactions={[
           { emoji: '👍', count: 4, mine: false, userNames: ['メンバーA', 'メンバーB', 'メンバーC', 'メンバーD'] },
           { emoji: '🎉', count: 1, mine: false, userNames: ['メンバーB'] },
+          { emoji: '👀', count: 3, mine: false, userNames: ['メンバーA', 'メンバーB', 'メンバーC'] },
         ]}
         attachments={[]}
         replyTo={null}
@@ -1037,6 +1038,11 @@ describe('リアクションした人の表示', () => {
     expect(many).toHaveTextContent('👍 4メンバーA、メンバーB、他 2 人')
     expect(single).toHaveTextContent('🎉 1メンバーB')
 
+    const three = screen.getByRole('button', { name: /👀 3/ })
+    expect(three.textContent).toBe('👀 3メンバーA、メンバーB、メンバーC')
+
+    await user.hover(three)
+    expect(screen.getAllByText('メンバーA、メンバーB、メンバーC')).toHaveLength(1)
     await user.hover(single)
     expect(screen.getAllByText('メンバーB')).toHaveLength(1)
     await user.hover(many)

@@ -239,7 +239,9 @@ const REACTION_TOOLTIP_MAX_WIDTH = 320
 const REACTION_TOOLTIP_MIN_SPACE_ABOVE = 120
 // PC でメッセージ欄がこの幅以上なら、リアクションした人の名前をホバーなしで出す
 const REACTION_NAMES_MIN_THREAD_WIDTH = 640
-const REACTION_INLINE_MAX_NAMES = 2
+// 「他 1 人」は名前を出すのと幅が変わらないため、3人までは全員、4人以上は2人と残り人数を出す
+const REACTION_INLINE_ALL_NAMES_MAX = 3
+const REACTION_INLINE_ABBREVIATED_NAMES = 2
 
 export const ChatMessage = React.memo(function ChatMessage({ messageId, messageType, senderId, currentUserId, senderName, senderAvatarUrl, senderEmail, senderProfileAttributes = [], senderProjectRole, senderProjectRoleName, senderProjectRoleColor, senderProjectRoleLegacy, createdAt, isEdited, content, reactions, attachments, replyTo, bookmarked, linkedTasksKey = '', blocked, blocks, blocksRevision, cardMentionNames, senderApp, imported, onCardStale, onReact, onEdit, onDelete, onCheckboxToggle, onReply, onBookmark, onMakeTask, onAddToGallery, onJumpToMessage, onCopyLink, onImageClick, onBlock, onMoveToThread, onOpenSender, selection, mentionNames, compact, isMobile, showReactionNames = false, focused, readOnly = false }: {
   messageId: string
@@ -737,7 +739,7 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
         })()}
         {(!readOnly || reactions.length > 0) && <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
           {reactions.map((r, i) => {
-            const inlineNames = showReactionNames && !isMobile ? r.userNames.slice(0, REACTION_INLINE_MAX_NAMES) : []
+            const inlineNames = showReactionNames && !isMobile ? r.userNames.slice(0, r.count <= REACTION_INLINE_ALL_NAMES_MAX ? REACTION_INLINE_ALL_NAMES_MAX : REACTION_INLINE_ABBREVIATED_NAMES) : []
             const hiddenCount = r.count - inlineNames.length
             return (
             <span key={i} style={{ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}
