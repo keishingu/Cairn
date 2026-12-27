@@ -261,7 +261,7 @@ describe('ChannelList', () => {
     expect(screen.getByRole('button', { name: /メンションあり/ })).not.toHaveTextContent('6')
   })
 
-  it('プロジェクトメニューから完了済みマイルストーンを個別に表示・非表示にする', () => {
+  it('プロジェクトの下の「完了済み」の行から完了済みマイルストーンを個別に開閉する', () => {
     render(
       <ChannelList
         channelId={null}
@@ -283,21 +283,18 @@ describe('ChannelList', () => {
     expect(screen.queryByText('完了A')).not.toBeInTheDocument()
     expect(screen.queryByText('完了B')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAのメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '完了済みマイルストーンを表示' }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAの完了済みマイルストーン 1' }))
 
     expect(screen.getByText('完了A')).toBeInTheDocument()
     expect(screen.queryByText('完了B')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'プロジェクトAのメニュー' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'プロジェクトAの完了済みマイルストーン 1' })).toHaveAttribute('aria-expanded', 'true')
 
-    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトBのメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '完了済みマイルストーンを表示' }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトBの完了済みマイルストーン 1' }))
 
     expect(screen.getByText('完了A')).toBeInTheDocument()
     expect(screen.getByText('完了B')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAのメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '完了済みマイルストーンを非表示' }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAの完了済みマイルストーン 1' }))
 
     expect(screen.queryByText('完了A')).not.toBeInTheDocument()
     expect(screen.getByText('完了B')).toBeInTheDocument()
@@ -372,8 +369,7 @@ describe('ChannelList', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '完了にする' }))
     expect(onSetMilestoneCompleted).toHaveBeenCalledWith(activeMilestone, true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAのメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '完了済みマイルストーンを表示' }))
+    fireEvent.click(screen.getByRole('button', { name: 'プロジェクトAの完了済みマイルストーン 1' }))
     fireEvent.click(screen.getByRole('button', { name: '完了済みのメニュー' }))
 
     expect(screen.queryByRole('menuitem', { name: '編集' })).not.toBeInTheDocument()
@@ -523,7 +519,7 @@ describe('ChannelList', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '削除' }))
     expect(onDeleteWorkspaceChannel).toHaveBeenCalledWith(channel)
   })
-  it('スレッドをメニューからアーカイブし、アーカイブ済みスレッドは親チャンネルのメニューで表示を切り替える', () => {
+  it('スレッドをメニューからアーカイブし、アーカイブ済みスレッドは親チャンネルの下の行で開閉する', () => {
     const onSetWorkspaceChannelArchived = vi.fn()
     const active = workspaceChannel({ id: 'thread-1', name: 'リリース準備', parentChannelId: 'workspace-channel-1' })
     const archived = workspaceChannel({ id: 'thread-2', name: '旧企画', parentChannelId: 'workspace-channel-1', archived: true })
@@ -541,21 +537,19 @@ describe('ChannelList', () => {
     )
 
     expect(screen.queryByText('旧企画')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /アーカイブ済み/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '雑談のアーカイブ済みスレッド 1' })).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'リリース準備のメニュー' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ' }))
     expect(onSetWorkspaceChannelArchived).toHaveBeenCalledWith(active, true)
 
-    fireEvent.click(screen.getByRole('button', { name: '雑談のメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ済みスレッドを表示' }))
+    fireEvent.click(screen.getByRole('button', { name: '雑談のアーカイブ済みスレッド 1' }))
     expect(screen.getByText('旧企画')).toBeInTheDocument()
     expect(localStorage.getItem('cairn:chat_archived_threads_collapsed_workspace-channel-1')).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: '旧企画のメニュー' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブを解除する' }))
     expect(onSetWorkspaceChannelArchived).toHaveBeenCalledWith(archived, false)
 
-    fireEvent.click(screen.getByRole('button', { name: '雑談のメニュー' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'アーカイブ済みスレッドを非表示' }))
+    fireEvent.click(screen.getByRole('button', { name: '雑談のアーカイブ済みスレッド 1' }))
     expect(screen.queryByText('旧企画')).not.toBeInTheDocument()
   })
 
