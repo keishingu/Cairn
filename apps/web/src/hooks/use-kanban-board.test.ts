@@ -46,7 +46,7 @@ const PROJECTS: ProjectDto[] = [
     coverPhotoUrl: null,
     coverPhotoIdx: 0,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
   },
   {
     id: 'project-2',
@@ -67,7 +67,7 @@ const PROJECTS: ProjectDto[] = [
     coverPhotoUrl: null,
     coverPhotoIdx: 0,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
   },
 ]
 

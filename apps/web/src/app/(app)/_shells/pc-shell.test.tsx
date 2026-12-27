@@ -78,7 +78,7 @@ const STUB_PROJECT: ProjectDto = {
   coverPhotoIdx: 0,
   coverPhotoUrl: null,
   location: null,
-  placeId: null,
+  placeId: null, tags: [],
 }
 
 // context 経由で openPanel を呼ぶ用ヘルパーコンポーネント

@@ -210,9 +210,12 @@ export const tags = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    color: text('color'),
+    color: text('color').notNull().default('slate'),
   },
-  (t) => [unique().on(t.workspaceId, t.name)],
+  (t) => [
+    unique().on(t.workspaceId, t.name),
+    check('tags_color_check', sql`${t.color} in ('slate', 'blue', 'emerald', 'amber', 'violet', 'rose')`),
+  ],
 ).enableRLS()
 
 export const workspaceInvites = pgTable('workspace_invites', {

@@ -48,7 +48,7 @@ vi.mock('../mobile/create-project-sheet', () => ({
       coverPhotoIdx: 0,
       coverPhotoUrl: null,
       location: null,
-      placeId: null,
+      placeId: null, tags: [],
     }
 
     return (
@@ -141,7 +141,7 @@ function makeProject(overrides: Partial<ProjectDto> = {}): ProjectDto {
     coverPhotoIdx: 0,
     coverPhotoUrl: null,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
     ...overrides,
   }
 }

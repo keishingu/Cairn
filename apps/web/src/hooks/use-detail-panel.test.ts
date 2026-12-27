@@ -41,7 +41,7 @@ const STUB_PROJECT: ProjectDto = {
   coverPhotoIdx: 0,
   coverPhotoUrl: null,
   location: null,
-  placeId: null,
+  placeId: null, tags: [],
 }
 
 const STUB_MEMBER: WorkspaceMemberDto = {

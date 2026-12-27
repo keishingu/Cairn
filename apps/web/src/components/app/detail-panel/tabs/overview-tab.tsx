@@ -9,6 +9,9 @@ import type { ProjectDto } from '@/app/api/projects/route'
 import { LocationInput } from '../../location-input'
 import { usePatchProject, useDeleteProject } from '@/hooks/use-patch-project'
 import { useProjectMilestones } from '@/hooks/use-project-milestones'
+import { useProjects } from '@/hooks/use-projects'
+import { ProfileAttributeBadges } from '../../profile-attribute-badges'
+import { ProjectTagPicker } from '../../project-tag-picker'
 import { useProjectStatuses } from '@/hooks/use-project-statuses'
 import { useWorkspacePermissions } from '@/hooks/use-current-user'
 import { DATE_ORDER_ERROR } from '@/lib/date-range'
@@ -500,6 +503,76 @@ const InlineStatus = ({
   )
 }
 
+export const InlineTags = ({
+  project, onSave, readOnly = false,
+}: {
+  project: ProjectDto
+  onSave: (tagIds: string[]) => Promise<unknown>
+  readOnly?: boolean
+}) => {
+  const t = useT()
+  // 保存は全件の置き換えなので、一覧のキャッシュにある最新のタグを元に編集する。
+  // メンバー詳細から開いたパネルの project は一部の項目しか持たず、そのまま使うと付いているタグを消してしまう
+  const { data: projects } = useProjects()
+  const latest = projects?.find(p => p.id === project.id)
+  const tags = latest?.tags ?? project.tags
+  const canEdit = !readOnly && latest !== undefined
+  const [draft, setDraft] = React.useState<string[] | null>(null)
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const wrapRef = React.useRef<HTMLDivElement>(null)
+
+  const cancel = () => { setDraft(null); setError(null) }
+  useCancelEditOnEscape(wrapRef, draft !== null && !saving, cancel)
+
+  const save = async () => {
+    if (!draft) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(draft)
+      setDraft(null)
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : t('Could not save the changes'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        disabled={!canEdit}
+        onClick={() => setDraft(tags.map(tag => tag.id))}
+        title={canEdit ? t('Click to edit') : undefined}
+        style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 0', border: 'none',
+          background: 'transparent', cursor: canEdit ? 'pointer' : 'default', fontFamily: 'inherit', textAlign: 'left',
+        }}
+      >
+        {tags.length > 0
+          ? <ProfileAttributeBadges attributes={tags}/>
+          : <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text-4)' }}>{canEdit ? t('Add tags…') : t('Not set')}</span>}
+        {canEdit && <Icon name="edit" size={10} color="var(--text-4)"/>}
+      </button>
+    )
+  }
+
+  return (
+    <div ref={wrapRef} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <ProjectTagPicker value={draft} onChange={setDraft} disabled={saving}/>
+      {error && <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{error}</InlineError>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+        <button type="button" className="btn btn-sm" onClick={cancel} disabled={saving}>{t('Cancel')}</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving}>
+          {saving ? t('Saving…') : t('Save')}
+        </button>
+      </div>
+    </div>
+  )
+}
+
 const InlineLocation = ({
   location, onSave, onClear, readOnly = false,
 }: {
@@ -810,6 +883,17 @@ export const OverviewTab = ({ project, onDeleted }: OverviewTabProps) => {
             readOnly={readOnly}
           />
         </div>
+      </div>
+
+      {/* タグ */}
+      <div style={{ padding: 12, borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+        <div className="section-label" style={{ marginBottom: 4 }}>{t('Tags')}</div>
+        <InlineTags
+          key={project.id}
+          project={project}
+          onSave={tagIds => editPatch.mutateAsync({ tagIds })}
+          readOnly={readOnly}
+        />
       </div>
 
       {/* 場所 */}

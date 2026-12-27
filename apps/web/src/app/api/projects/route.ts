@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { createProjectSchema } from '@cairn/shared'
+import type { ProfileAttributeColor, ProjectTagDto } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
 import { workspaceMemberDisplayName } from '@/lib/workspace-member-display-name'
@@ -33,6 +34,7 @@ export interface ProjectDto {
   coverPhotoUrl: string | null
   location: string | null
   placeId: string | null
+  tags: ProjectTagDto[]
   latestMessage?: { senderName: string; content: string } | null
 }
 
@@ -51,8 +53,8 @@ export async function GET() {
 
   try {
     const { db } = await import('@cairn/db')
-    const { projects, projectStatuses, projectMembers, tasks, channels, channelMembers, messages, userBlocks, profiles, workspaceMembers, activeWorkspaceMembers } = await import('@cairn/db')
-    const { eq, count, and, inArray, isNull, desc } = await import('drizzle-orm')
+    const { projects, projectStatuses, projectMembers, tasks, channels, channelMembers, messages, userBlocks, profiles, workspaceMembers, activeWorkspaceMembers, projectTags, tags } = await import('@cairn/db')
+    const { eq, count, and, inArray, isNull, desc, asc } = await import('drizzle-orm')
     const { sql } = await import('drizzle-orm')
     const channelSchemaReady = await hasTaskChannelSchema(db)
 
@@ -94,7 +96,7 @@ export async function GET() {
     visibleProjectIds = rows.map(r => r.id)
     if (visibleProjectIds.length === 0) return NextResponse.json([])
 
-    const [counts, memberRows, userMemberRows, taskRows, latestMessageRows] = await Promise.all([
+    const [counts, memberRows, userMemberRows, taskRows, tagRows, latestMessageRows] = await Promise.all([
       db
         .select({ projectId: projectMembers.projectId, n: count() })
         .from(projectMembers)
@@ -135,6 +137,12 @@ export async function GET() {
           ? and(inArray(tasks.projectId, visibleProjectIds), taskChannelVisibilityCondition(ctx.userId))
           : inArray(tasks.projectId, visibleProjectIds))
         .groupBy(tasks.projectId),
+      db
+        .select({ projectId: projectTags.projectId, id: tags.id, name: tags.name, color: tags.color })
+        .from(projectTags)
+        .innerJoin(tags, eq(projectTags.tagId, tags.id))
+        .where(inArray(projectTags.projectId, visibleProjectIds))
+        .orderBy(asc(tags.name)),
       db
         .selectDistinctOn([channels.projectId], {
           projectId: channels.projectId,
@@ -188,6 +196,13 @@ export async function GET() {
     const userProjectRoleMap = new Map(userMemberRows.map(r => [r.projectId, r.role]))
     const taskMap = new Map(taskRows.map(r => [r.projectId, { total: Number(r.total), completed: Number(r.completed) }]))
 
+    const tagsMap = new Map<string, ProjectTagDto[]>()
+    for (const { projectId, id, name, color } of tagRows) {
+      const projectTagList = tagsMap.get(projectId) ?? []
+      projectTagList.push({ id, name, color: color as ProfileAttributeColor })
+      tagsMap.set(projectId, projectTagList)
+    }
+
     const result: ProjectDto[] = rows.map(r => {
       const myRole = userProjectRoleMap.get(r.id)
       return {
@@ -210,6 +225,7 @@ export async function GET() {
         coverPhotoUrl: r.coverPhotoUrl ?? null,
         location: r.location ?? null,
         placeId: r.placeId ?? null,
+        tags: tagsMap.get(r.id) ?? [],
         latestMessage: latestMessageMap.get(r.id) ?? null,
       }
     })
@@ -246,8 +262,8 @@ export async function POST(req: Request) {
 
   try {
     const { db } = await import('@cairn/db')
-    const { projects, channels, projectRoles, projectStatuses, projectMembers, workspaceMembers, activeWorkspaceMembers, profiles } = await import('@cairn/db')
-    const { eq, and, inArray } = await import('drizzle-orm')
+    const { projects, channels, projectRoles, projectStatuses, projectMembers, workspaceMembers, activeWorkspaceMembers, profiles, projectTags, tags } = await import('@cairn/db')
+    const { eq, and, asc, inArray } = await import('drizzle-orm')
     const selectedMemberIds = [...new Set(parsed.data.memberUserIds ?? [])]
 
     let statusName: string | null = null
@@ -261,6 +277,20 @@ export async function POST(req: Request) {
       if (!status) return NextResponse.json({ error: 'ステータスが見つかりません' }, { status: 422 })
       statusName = status.name
       statusColor = status.color
+    }
+
+    let selectedTags: ProjectTagDto[] = []
+    const tagIds = parsed.data.tagIds ?? []
+    if (tagIds.length > 0) {
+      const tagRows = await db
+        .select({ id: tags.id, name: tags.name, color: tags.color })
+        .from(tags)
+        .where(and(inArray(tags.id, tagIds), eq(tags.workspaceId, ctx.workspaceId)))
+        .orderBy(asc(tags.name))
+      if (tagRows.length !== tagIds.length) {
+        return NextResponse.json({ error: 'タグが見つかりません' }, { status: 422 })
+      }
+      selectedTags = tagRows.map(tag => ({ ...tag, color: tag.color as ProfileAttributeColor }))
     }
 
     if (selectedMemberIds.length > 0) {
@@ -305,6 +335,10 @@ export async function POST(req: Request) {
       projectId: inserted.id,
       type: 'project',
     })
+
+    if (selectedTags.length > 0) {
+      await db.insert(projectTags).values(selectedTags.map(tag => ({ projectId: inserted.id, tagId: tag.id })))
+    }
 
     let memberNames: string[] = []
     let memberAvatarUrls: (string | null)[] = []
@@ -374,6 +408,7 @@ export async function POST(req: Request) {
       coverPhotoUrl: inserted.coverPhotoUrl ?? null,
       location: inserted.location ?? null,
       placeId: parsed.data.placeId ?? null,
+      tags: selectedTags,
       latestMessage: null,
     } satisfies ProjectDto, { status: 201 })
   } catch (err) {

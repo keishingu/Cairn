@@ -54,7 +54,7 @@ const STUB_PROJECTS: ProjectDto[] = [
     coverPhotoIdx: 1,
     coverPhotoUrl: null,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
   },
 ]
 

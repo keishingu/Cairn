@@ -46,7 +46,7 @@ const PROJECT: ProjectDto = {
   coverPhotoIdx: 0,
   coverPhotoUrl: null,
   location: null,
-  placeId: null,
+  placeId: null, tags: [],
 }
 
 function makeMilestone(overrides: Partial<WorkspaceMilestoneDto>): WorkspaceMilestoneDto {
