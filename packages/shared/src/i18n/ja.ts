@@ -368,6 +368,7 @@ export const JA_MESSAGES: Record<string, string> = {
   'Could not load roles': '役割を読み込めませんでした',
   'Could not load projects. Please reload.': 'プロジェクトの取得に失敗しました。再読み込みしてください。',
   'Could not load roles. Please reload.': '役割を読み込めませんでした。再読み込みしてください。',
+  'A status with this name already exists': '同じ名前のステータスがすでにあります',
   'Could not load statuses. Please reload.': 'ステータスを読み込めませんでした。再読み込みしてください。',
   'Could not load saved filters': '保存フィルターを読み込めませんでした',
   'Could not load storage usage': 'ストレージ使用量を取得できませんでした',

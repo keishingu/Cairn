@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { translate } from '@cairn/shared'
 import { SettingsSectionContent } from './settings'
 
 const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }))
@@ -45,15 +46,21 @@ describe('ワークフロー設定のステータス', () => {
   })
 
   it('追加時に名前が重複したら理由を表示する', async () => {
-    renderWorkflow('admin', () => json({ error: '同じ名前のステータスがすでにあります' }, 409))
+    renderWorkflow('admin', () => json({ error: 'API の固定文言' }, 409))
     await userEvent.click(await screen.findByRole('button', { name: 'ステータスを追加' }))
     await userEvent.type(screen.getByRole('textbox'), '計画中')
     await userEvent.click(screen.getByRole('button', { name: '追加' }))
     expect(await screen.findByText('同じ名前のステータスがすでにあります')).toBeInTheDocument()
   })
 
+  it('重複の理由は英語・韓国語にも訳がある', () => {
+    const key = 'A status with this name already exists'
+    expect(translate('en', key)).toBe(key)
+    expect(translate('ko', key)).not.toBe(key)
+  })
+
   it('編集時に名前が重複したら理由を表示する', async () => {
-    renderWorkflow('admin', () => json({ error: '同じ名前のステータスがすでにあります' }, 409))
+    renderWorkflow('admin', () => json({ error: 'API の固定文言' }, 409))
     await userEvent.click(await screen.findByRole('button', { name: '操作' }))
     await userEvent.click(screen.getByRole('button', { name: '編集' }))
     await userEvent.click(screen.getByRole('button', { name: '保存' }))

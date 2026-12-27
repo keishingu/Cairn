@@ -1017,11 +1017,9 @@ async function fetchStatuses(): Promise<ProjectStatusDto[]> {
   return res.json() as Promise<ProjectStatusDto[]>
 }
 
-// 検証エラー（422）の error は文字列ではなくオブジェクトなので、その場合は画面側の文言を出す
-async function statusApiError(res: Response, fallback: string) {
-  const body = (await res.json().catch(() => null)) as { error?: unknown } | null
-  return typeof body?.error === 'string' ? body.error : fallback
-}
+// API のエラー文は日本語固定なので、そのまま出さずに表示言語の文言へ置き換える
+const statusErrorKey = (res: Response, fallback: string) =>
+  res.status === 409 ? 'A status with this name already exists' : fallback
 
 const StatusRow = ({
   status,
@@ -1047,7 +1045,7 @@ const StatusRow = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), color }),
       })
-      if (!res.ok) throw new Error(await statusApiError(res, t('Could not update')))
+      if (!res.ok) throw new Error(t(statusErrorKey(res, 'Could not update')))
     },
     onSuccess: () => {
       setEditing(false)
@@ -1192,7 +1190,7 @@ const SettingsWorkflow = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
       })
-      if (!res.ok) throw new Error(await statusApiError(res, t('Could not add')))
+      if (!res.ok) throw new Error(t(statusErrorKey(res, 'Could not add')))
     },
     onSuccess: () => {
       setShowAdd(false)
