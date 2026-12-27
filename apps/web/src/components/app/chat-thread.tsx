@@ -238,8 +238,13 @@ const REACTION_TOOLTIP_MAX_NAMES = 10
 const REACTION_TOOLTIP_MAX_WIDTH = 320
 // 10人分が折り返して収まる高さ。これより上に余白がなければ下に出す
 const REACTION_TOOLTIP_MIN_SPACE_ABOVE = 120
+// PC でメッセージ欄がこの幅以上なら、リアクションした人の名前をホバーなしで出す
+const REACTION_NAMES_MIN_THREAD_WIDTH = 640
+// 「他 1 人」は名前を出すのと幅が変わらないため、3人までは全員、4人以上は2人と残り人数を出す
+const REACTION_INLINE_ALL_NAMES_MAX = 3
+const REACTION_INLINE_ABBREVIATED_NAMES = 2
 
-export const ChatMessage = React.memo(function ChatMessage({ messageId, messageType, senderId, currentUserId, senderName, senderAvatarUrl, senderEmail, senderProfileAttributes = [], senderProjectRole, senderProjectRoleName, senderProjectRoleColor, senderProjectRoleLegacy, createdAt, isEdited, content, reactions, attachments, replyTo, bookmarked, linkedTasksKey = '', blocked, blocks, blocksRevision, cardMentionNames, senderApp, imported, onCardStale, onReact, onEdit, onDelete, onCheckboxToggle, onReply, onBookmark, onMakeTask, onAddToGallery, onJumpToMessage, onCopyLink, onImageClick, onBlock, onMoveToThread, onOpenSender, selection, mentionNames, compact, isMobile, focused, readOnly = false }: {
+export const ChatMessage = React.memo(function ChatMessage({ messageId, messageType, senderId, currentUserId, senderName, senderAvatarUrl, senderEmail, senderProfileAttributes = [], senderProjectRole, senderProjectRoleName, senderProjectRoleColor, senderProjectRoleLegacy, createdAt, isEdited, content, reactions, attachments, replyTo, bookmarked, linkedTasksKey = '', blocked, blocks, blocksRevision, cardMentionNames, senderApp, imported, onCardStale, onReact, onEdit, onDelete, onCheckboxToggle, onReply, onBookmark, onMakeTask, onAddToGallery, onJumpToMessage, onCopyLink, onImageClick, onBlock, onMoveToThread, onOpenSender, selection, mentionNames, compact, isMobile, showReactionNames = false, focused, readOnly = false }: {
   messageId: string
   messageType: MessageType
   senderId: string
@@ -295,6 +300,8 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
   mentionNames?: Map<string, string>
   compact?: boolean
   isMobile?: boolean
+  /** メッセージ欄に十分な幅があるとき、リアクションした人の名前をチップ内に出す */
+  showReactionNames?: boolean
   focused?: boolean
   /** 閲覧のみ（viewer）。返信・リアクション・タスク化などの書き込み操作を出さない（API も拒否する） */
   readOnly?: boolean
@@ -732,10 +739,16 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
           )
         })()}
         {(!readOnly || reactions.length > 0) && <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-          {reactions.map((r, i) => (
-            <span key={i} style={{ position: 'relative', display: 'inline-flex' }}
+          {reactions.map((r, i) => {
+            const inlineNames = showReactionNames && !isMobile ? r.userNames.slice(0, r.count <= REACTION_INLINE_ALL_NAMES_MAX ? REACTION_INLINE_ALL_NAMES_MAX : REACTION_INLINE_ABBREVIATED_NAMES) : []
+            const hiddenCount = r.count - inlineNames.length
+            return (
+            <span key={i} style={{ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}
               onMouseEnter={e => {
                 if (isMobile) return
+                // 全員の名前が省略なしで見えていれば、同じ内容のツールチップで本文を隠さない
+                const namesEl = e.currentTarget.querySelector('[data-reaction-names]')
+                if (namesEl && hiddenCount <= 0 && namesEl.scrollWidth <= namesEl.clientWidth) return
                 const rect = e.currentTarget.getBoundingClientRect()
                 // 右端に近ければボタンの右端に揃えて左へ広げ、上に余白がなければ下に出す（幅が潰れて縦長になったり画面外へ出たりしないように）
                 const horizontal = rect.left + REACTION_TOOLTIP_MAX_WIDTH + 8 <= window.innerWidth
@@ -756,7 +769,17 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
                 color: r.mine ? 'var(--accent-text)' : 'var(--text-2)',
                 display: 'inline-flex', alignItems: 'center', gap: 3,
                 cursor: readOnly ? 'default' : 'pointer', fontFamily: 'inherit',
-              }}>{r.emoji} {r.count}</button>
+                minWidth: 0, whiteSpace: 'nowrap',
+              }}>
+                {r.emoji} {r.count}
+                {inlineNames.length > 0 && (
+                  <span style={{ display: 'inline-flex', minWidth: 0, marginLeft: 2, fontWeight: 500 }}>
+                    {/* 長い名前は省略しても、残り人数は必ず見せる */}
+                    <span data-reaction-names style={{ minWidth: 0, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis' }}>{inlineNames.join(t(', '))}</span>
+                    {hiddenCount > 0 && <span style={{ flexShrink: 0, whiteSpace: 'pre' }}>{t(', ')}{t('{count} more people', { count: hiddenCount })}</span>}
+                  </span>
+                )}
+              </button>
               {/* PCはホバーで抜粋、全員はPC・モバイルWebともメッセージの「…」メニューから表示 */}
               {!isMobile && hoveredReaction?.index === i && r.userNames.length > 0 && (
                 <span style={{
@@ -771,7 +794,8 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
                 </span>
               )}
             </span>
-          ))}
+            )
+          })}
           {!readOnly && (
             <button ref={addBtnRef} onClick={() => setShowPicker(p => !p)} style={{
               width: compact ? 22 : 24, height: compact ? 22 : 24, borderRadius: 12,
@@ -1822,6 +1846,18 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     initialPositioned,
   })
 
+  // 画面幅ではなくメッセージ欄の幅で決める（一覧や詳細パネルの幅を変えると、同じ画面幅でも余白が変わるため）
+  const [showReactionNames, setShowReactionNames] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (isMobile || !el || typeof ResizeObserver === 'undefined') return
+    const update = () => setShowReactionNames(el.clientWidth >= REACTION_NAMES_MIN_THREAD_WIDTH)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isMobile, scrollRef])
+
   const handleScrollToLatest = React.useCallback(() => {
     if (isHistoryView) {
       setShowLatestMessages(true)
@@ -2663,6 +2699,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
               mentionNames={mentionNames}
               {...(compact ? { compact: true } : {})}
               {...(isMobile ? { isMobile: true } : {})}
+              {...(showReactionNames ? { showReactionNames: true } : {})}
               {...(readOnly ? { readOnly: true } : {})}
             />
             </React.Fragment>
