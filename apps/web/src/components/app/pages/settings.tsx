@@ -1017,12 +1017,20 @@ async function fetchStatuses(): Promise<ProjectStatusDto[]> {
   return res.json() as Promise<ProjectStatusDto[]>
 }
 
+// 検証エラー（422）の error は文字列ではなくオブジェクトなので、その場合は画面側の文言を出す
+async function statusApiError(res: Response, fallback: string) {
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+  return typeof body?.error === 'string' ? body.error : fallback
+}
+
 const StatusRow = ({
   status,
+  canManage,
   onSaved,
   onDeleted,
 }: {
   status: ProjectStatusDto
+  canManage: boolean
   onSaved: () => void
   onDeleted: () => void
 }) => {
@@ -1039,7 +1047,7 @@ const StatusRow = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), color }),
       })
-      if (!res.ok) throw new Error(t('Could not update'))
+      if (!res.ok) throw new Error(await statusApiError(res, t('Could not update')))
     },
     onSuccess: () => {
       setEditing(false)
@@ -1068,12 +1076,14 @@ const StatusRow = ({
           }}
         />
         <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, flex: 1 }}>{status.name}</span>
-        <RowActionMenu
-          actions={[
-            { icon: 'edit', label: t('Edit'), onSelect: () => setEditing(true) },
-            { icon: 'trash', label: t('Delete'), danger: true, onSelect: () => setConfirmDel(true) },
-          ]}
-        />
+        {canManage && (
+          <RowActionMenu
+            actions={[
+              { icon: 'edit', label: t('Edit'), onSelect: () => { saveMutation.reset(); setEditing(true) } },
+              { icon: 'trash', label: t('Delete'), danger: true, onSelect: () => setConfirmDel(true) },
+            ]}
+          />
+        )}
         <ConfirmDialog
           open={confirmDel}
           title={t('Delete status')}
@@ -1133,7 +1143,7 @@ const StatusRow = ({
         ))}
       </div>
       {saveMutation.isError && (
-        <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{t('Could not update')}</InlineError>
+        <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{saveMutation.error.message}</InlineError>
       )}
       <div style={{ display: 'flex', gap: 6 }}>
         <button
@@ -1164,7 +1174,8 @@ const StatusRow = ({
 const SettingsWorkflow = () => {
   const t = useT()
   const queryClient = useQueryClient()
-  const { data: statuses = [], isLoading } = useQuery({
+  const { isAdmin } = useWorkspacePermissions()
+  const { data: statuses = [], isLoading, isError } = useQuery({
     queryKey: ['statuses'],
     queryFn: fetchStatuses,
   })
@@ -1181,7 +1192,7 @@ const SettingsWorkflow = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
       })
-      if (!res.ok) throw new Error(t('Could not add'))
+      if (!res.ok) throw new Error(await statusApiError(res, t('Could not add')))
     },
     onSuccess: () => {
       setShowAdd(false)
@@ -1207,6 +1218,8 @@ const SettingsWorkflow = () => {
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-4)', fontSize: 'var(--fs-md)' }}>
               {t('Loading...')}
             </div>
+          ) : isError ? (
+            <InlineError style={{ padding: 20 }}>{t('Could not load statuses. Please reload.')}</InlineError>
           ) : (
             statuses.map((s, i) => (
               <div
@@ -1215,12 +1228,12 @@ const SettingsWorkflow = () => {
                   borderBottom: i < statuses.length - 1 ? '1px solid var(--divider)' : 'none',
                 }}
               >
-                <StatusRow status={s} onSaved={invalidate} onDeleted={invalidate} />
+                <StatusRow status={s} canManage={isAdmin} onSaved={invalidate} onDeleted={invalidate} />
               </div>
             ))
           )}
 
-          {showAdd ? (
+          {!isAdmin ? null : showAdd ? (
             <div
               style={{
                 padding: '12px 14px',
@@ -1271,7 +1284,7 @@ const SettingsWorkflow = () => {
                 ))}
               </div>
               {addMutation.isError && (
-                <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{t('Could not add')}</InlineError>
+                <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{addMutation.error.message}</InlineError>
               )}
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -1307,7 +1320,7 @@ const SettingsWorkflow = () => {
               }}
             >
               <button
-                onClick={() => setShowAdd(true)}
+                onClick={() => { addMutation.reset(); setShowAdd(true) }}
                 style={{
                   width: '100%',
                   padding: '10px',
@@ -1330,6 +1343,11 @@ const SettingsWorkflow = () => {
             </div>
           )}
         </div>
+        {!isAdmin && (
+          <p style={{ margin: '10px 0 0', color: 'var(--text-4)', fontSize: 'var(--fs-sm)' }}>
+            {t('Only admins can add, edit, or delete statuses.')}
+          </p>
+        )}
       </section>
     </div>
   )

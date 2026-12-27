@@ -57,6 +57,9 @@ export async function PATCH(
 
     return NextResponse.json({ id: updated.id })
   } catch (err) {
+    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+      return NextResponse.json({ error: '同じ名前のステータスがすでにあります' }, { status: 409 })
+    }
     console.error('[PATCH /api/projects/statuses/[id]]', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
