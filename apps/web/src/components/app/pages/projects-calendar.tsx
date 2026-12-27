@@ -8,6 +8,10 @@ import { PageToolbar, SegmentedControl, ScopeToggle } from './page-toolbar'
 import { useProjectsScope, filterProjectsByScope } from '@/hooks/use-projects-scope'
 import { CreateProjectModal } from './create-project-modal'
 import { FilterPopover } from './filter-popover'
+import { CreateMilestoneOnDateModal } from './create-milestone-modal'
+import type { CreateDraft, CreateKind } from './create-kind-switch'
+import { WORKSPACE_MILESTONES_QUERY_KEY } from '@/hooks/use-project-milestones'
+import { toast } from '@/lib/toast'
 import { DayEventsPopover, type DayEventItem } from './day-events-popover'
 import { useCurrentUser, useWorkspacePermissions } from '@/hooks/use-current-user'
 import { readStoredCalendarWeekStart, writeStoredCalendarWeekStart } from '@/lib/calendar-week-start'
@@ -2327,7 +2331,8 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     setWeekStartsOn(me.calendarWeekStart)
     writeStoredCalendarWeekStart(me.calendarWeekStart)
   }, [me?.calendarWeekStart, weekStartError])
-  const { isAdmin: canCreateProject } = useWorkspacePermissions()
+  const { isAdmin: canCreateProject, isMember: canCreateMilestone } = useWorkspacePermissions()
+  const canCreateOnDate = canCreateProject || canCreateMilestone
   const projectLabel = useProjectLabel()
   const [year, setYear] = React.useState(today.getFullYear())
   const [month, setMonth] = React.useState(today.getMonth())
@@ -2347,14 +2352,27 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     setCalView(v)
     localStorage.setItem(STORAGE_KEYS.calendar_view, v)
   }, [])
-  const [createDates, setCreateDates] = React.useState<{ start: string; end: string } | null>(null)
-  const showCreate = createDates !== null
-  const openCreate = (start: string, end: string) => setCreateDates({ start, end })
-  const openCreateForDate = React.useCallback((date: Date) => {
+  const [creating, setCreating] = React.useState<{ kind: CreateKind; switchable: boolean; draft: CreateDraft } | null>(null)
+  const openCreateProject = () => {
+    const iso = formatISO(new Date())
+    setCreating({ kind: 'project', switchable: false, draft: { title: '', description: '', startDate: iso, endDate: iso } })
+  }
+  /** 日付からの作成。プロジェクトは admin 以上、マイルストーンは member 以上なので、作れるものだけを出す */
+  const openCreateOnDates = (start: string, end: string) => {
+    if (!canCreateOnDate) return
+    setCreating({
+      kind: canCreateProject ? 'project' : 'milestone',
+      switchable: canCreateProject && canCreateMilestone,
+      draft: { title: '', description: '', startDate: start, endDate: end },
+    })
+  }
+  const openCreateForDate = (date: Date) => {
     const iso = formatISO(date)
-    openCreate(iso, iso)
-  }, [])
-  const closeCreate = () => setCreateDates(null)
+    openCreateOnDates(iso, iso)
+  }
+  const closeCreate = () => setCreating(null)
+  const switchCreateTo = (kind: CreateKind) =>
+    creating?.switchable ? (draft: CreateDraft) => setCreating({ kind, switchable: true, draft }) : undefined
   const [filterOpen, setFilterOpen] = React.useState(false)
   const [statusFilter, setStatusFilter] = React.useState<string[]>(() => {
     if (typeof window === 'undefined') return []
@@ -2373,7 +2391,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     localStorage.setItem(STORAGE_KEYS.calendar_member_filter, JSON.stringify(v))
   }
   const filterBtnRef = React.useRef<HTMLDivElement>(null)
-  const { data: projects = [], isLoading } = useQuery<ProjectDto[]>({
+  const { data: projects = [], isLoading, isError: projectsError } = useQuery<ProjectDto[]>({
     queryKey: ['projects'],
     queryFn: () => fetchWithAuth('/api/projects').then(r => r.json()),
   })
@@ -2423,7 +2441,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   })
 
   const { data: milestonesRaw = [], isError: milestonesError } = useQuery<WorkspaceMilestoneDto[]>({
-    queryKey: ['milestones'],
+    queryKey: WORKSPACE_MILESTONES_QUERY_KEY,
     queryFn: async () => {
       const res = await fetchWithAuth('/api/milestones')
       if (!res.ok) throw new Error(t('Could not load milestones'))
@@ -2540,9 +2558,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   useCommand('ctx.filter', () => setFilterOpen(o => !o))
   useCommand('ctx.create', () => {
     if (!canCreateProject) return
-    // クリック導線（ツールバーの新規ボタン）と同じローカル日付を使う（toISOString は UTC でズレる）
-    const iso = formatISO(new Date())
-    openCreate(iso, iso)
+    openCreateProject()
   })
 
   const isCurrentPeriod = calView === 'week'
@@ -2558,21 +2574,34 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
 
   const periodLabel = calView === 'week' ? formatWeekRange(weekStart, t) : formatYM(year, month, t)
 
+  const createMilestoneModal = creating?.kind === 'milestone' && (
+    <CreateMilestoneOnDateModal
+      projects={projects}
+      projectsLoading={isLoading}
+      projectsError={projectsError}
+      initialDraft={creating.draft}
+      onSwitchToProject={switchCreateTo('project')}
+      onClose={closeCreate}
+      onCreated={() => toast.success(t('Milestone created'))}
+    />
+  )
+
   // ── Mobile layout ──────────────────────────────────────────────
   if (isMobile) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: 'var(--bg)', paddingBottom: 'var(--mobile-nav-h)' }}>
-        {showCreate && createDates && (
+        {creating?.kind === 'project' && (
           <CreateProjectSheet
             onClose={closeCreate}
             onCreated={() => {
               closeCreate()
               void queryClient.invalidateQueries({ queryKey: chatQueryKeys.projectChannels })
             }}
-            initialStartDate={createDates.start}
-            initialEndDate={createDates.end}
+            initialDraft={creating.draft}
+            onSwitchToMilestone={switchCreateTo('milestone')}
           />
         )}
+        {createMilestoneModal}
         <MobileHeader
           title={t('Calendar')}
           right={
@@ -2639,7 +2668,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             onSelectDate={setSelectedDate}
             onProjectClick={openPanel}
             onMonthStep={shiftMonth}
-            {...(canCreateProject ? { onCreateDate: openCreateForDate } : {})}
+            {...(canCreateOnDate ? { onCreateDate: openCreateForDate } : {})}
           />
         )}
         {calView === 'week' && (
@@ -2659,7 +2688,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
               projectMap={projectMap}
               onProjectClick={openPanel}
               isLoading={isLoading}
-              {...(canCreateProject ? { onCreateDate: openCreateForDate } : {})}
+              {...(canCreateOnDate ? { onCreateDate: openCreateForDate } : {})}
             />
           </>
         )}
@@ -2681,17 +2710,18 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   // ── PC layout ──────────────────────────────────────────────────
   return (
     <div ref={pcPageRef} style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: '12px 24px 20px', overflow: 'hidden' }}>
-      {showCreate && createDates && (
+      {creating?.kind === 'project' && (
         <CreateProjectModal
           onClose={closeCreate}
           onCreated={(p) => {
             queryClient.setQueryData<ProjectDto[]>(['projects'], prev => [...(prev ?? []), p])
             closeCreate()
           }}
-          initialStartDate={createDates.start}
-          initialEndDate={createDates.end}
+          initialDraft={creating.draft}
+            onSwitchToMilestone={switchCreateTo('milestone')}
         />
       )}
+      {createMilestoneModal}
       {/* Toolbar */}
       <PageToolbar
         inset
@@ -2776,7 +2806,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             </div>
             <button className="btn btn-primary" disabled={!canCreateProject}
               title={canCreateProject ? undefined : t('Creating a {label} requires an admin or owner', { label: projectLabel })}
-              onClick={() => { const iso = formatISO(new Date()); openCreate(iso, iso) }}>
+              onClick={openCreateProject}>
               <Icon name="plus" size={13} /> {t('New {label}', { label: projectLabel })}
             </button>
           </>
@@ -2808,7 +2838,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             timedEvents={gcalTimedEvents}
             onEventClick={openPanel}
             onMilestoneClick={openMilestoneProject}
-            onDateSelect={openCreate}
+            onDateSelect={openCreateOnDates}
             isLoading={isLoading}
           />
         ) : calView === 'timeline' ? (
@@ -2832,7 +2862,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             milestoneEvents={milestoneEvents}
             onEventClick={openPanel}
             onMilestoneClick={openMilestoneProject}
-            onDateSelect={openCreate}
+            onDateSelect={openCreateOnDates}
             isLoading={isLoading}
           />
         )}

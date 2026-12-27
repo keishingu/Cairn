@@ -10,6 +10,7 @@ import { LocationInput } from '../location-input'
 import type { PlacePhoto } from '@/app/api/places/photos/route'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import { useT } from '@/components/locale-provider'
+import { CreateKindSwitch, type CreateDraft } from './create-kind-switch'
 
 // ─── Tag presets ──────────────────────────────────────────────────
 const TAG_PRESETS = [
@@ -302,8 +303,9 @@ async function fetchWorkspaceMembers(): Promise<WorkspaceMemberDto[]> {
 export interface CreateProjectModalProps {
   onClose: () => void
   onCreated: (project: ProjectDto) => void
-  initialStartDate?: string
-  initialEndDate?: string
+  initialDraft?: CreateDraft
+  /** 渡すと、マイルストーン作成への切り替えを出す */
+  onSwitchToMilestone?: ((draft: CreateDraft) => void) | undefined
 }
 
 interface FormState {
@@ -319,7 +321,7 @@ interface FormState {
   memberUserIds: string[]
 }
 
-export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initialEndDate }: CreateProjectModalProps) => {
+export const CreateProjectModal = ({ onClose, onCreated, initialDraft, onSwitchToMilestone }: CreateProjectModalProps) => {
   const t = useT()
   const { data: statuses = [] } = useQuery({ queryKey: ['project-statuses'], queryFn: fetchStatuses })
   const { data: workspaceMembers = [] } = useQuery({ queryKey: ['workspace-members', 'active'], queryFn: fetchWorkspaceMembers })
@@ -327,8 +329,8 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
   const [photosLoading, setPhotosLoading] = React.useState(false)
 
   const [form, setForm] = React.useState<FormState>({
-    title: '', description: '', status: '',
-    startDate: initialStartDate ?? '', endDate: initialEndDate ?? '', tags: [],
+    title: initialDraft?.title ?? '', description: initialDraft?.description ?? '', status: '',
+    startDate: initialDraft?.startDate ?? '', endDate: initialDraft?.endDate ?? '', tags: [],
     location: '', placeId: '', selectedPhotoName: null, memberUserIds: [],
   })
 
@@ -423,6 +425,13 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) 360px' }}>
           {/* Left — basic info */}
           <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {onSwitchToMilestone && (
+              <CreateKindSwitch
+                value="project"
+                disabled={mutation.isPending}
+                onChange={() => onSwitchToMilestone({ title: form.title, description: form.description, startDate: form.startDate, endDate: form.endDate })}
+              />
+            )}
             <Field label={t('Project name')} required error={errors.title} hint={`${form.title.length}/60`} htmlFor="cpm-title">
               <input id="cpm-title" ref={titleRef}
                 value={form.title}

@@ -10,6 +10,7 @@ import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import { LocationInput } from '../location-input'
 import { useT } from '@/components/locale-provider'
 import { MobileFormSheet } from './form-sheet'
+import { CreateKindSwitch, type CreateDraft } from '../pages/create-kind-switch'
 import { DateRangePicker } from './date-range-sheet'
 
 async function createProject(body: {
@@ -54,19 +55,20 @@ const inputErrorStyle: React.CSSProperties = {
 interface CreateProjectSheetProps {
   onClose: () => void
   onCreated: (project: ProjectDto) => void
-  initialStartDate?: string
-  initialEndDate?: string
+  initialDraft?: CreateDraft
+  /** 渡すと、マイルストーン作成への切り替えを出す */
+  onSwitchToMilestone?: ((draft: CreateDraft) => void) | undefined
 }
 
-export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', initialEndDate = '' }: CreateProjectSheetProps) {
+export function CreateProjectSheet({ onClose, onCreated, initialDraft, onSwitchToMilestone }: CreateProjectSheetProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { data: workspaceMembers = [] } = useQuery({ queryKey: ['workspace-members', 'active'], queryFn: fetchWorkspaceMembers })
 
-  const [title, setTitle] = React.useState('')
-  const [description, setDescription] = React.useState('')
-  const [startDate, setStartDate] = React.useState(initialStartDate)
-  const [endDate, setEndDate] = React.useState(initialEndDate)
+  const [title, setTitle] = React.useState(initialDraft?.title ?? '')
+  const [description, setDescription] = React.useState(initialDraft?.description ?? '')
+  const [startDate, setStartDate] = React.useState(initialDraft?.startDate ?? '')
+  const [endDate, setEndDate] = React.useState(initialDraft?.endDate ?? '')
   const [location, setLocation] = React.useState('')
   const [placeId, setPlaceId] = React.useState('')
   const [placePhotos, setPlacePhotos] = React.useState<PlacePhoto[]>([])
@@ -133,6 +135,14 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
       isSubmitting={mutation.isPending}
       disableClose={mutation.isPending}
     >
+      {onSwitchToMilestone && (
+        <CreateKindSwitch
+          value="project"
+          disabled={mutation.isPending}
+          onChange={() => onSwitchToMilestone({ title, description, startDate, endDate })}
+        />
+      )}
+
       {/* Title */}
       <div>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>

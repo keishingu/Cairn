@@ -20,12 +20,10 @@ vi.mock('@/components/app/mobile/header', () => ({
 
 vi.mock('../mobile/create-project-sheet', () => ({
   CreateProjectSheet: ({
-    initialStartDate,
-    initialEndDate,
+    initialDraft,
     onCreated,
   }: {
-    initialStartDate: string
-    initialEndDate: string
+    initialDraft: { startDate: string; endDate: string }
     onCreated: (project: ProjectDto) => void
   }) => {
     const queryClient = useQueryClient()
@@ -35,8 +33,8 @@ vi.mock('../mobile/create-project-sheet', () => ({
       description: null,
       statusName: null,
       statusColor: null,
-      startDate: initialStartDate,
-      endDate: initialEndDate,
+      startDate: initialDraft.startDate,
+      endDate: initialDraft.endDate,
       memberCount: 0,
       memberNames: [],
       memberAvatarUrls: [],
@@ -53,7 +51,7 @@ vi.mock('../mobile/create-project-sheet', () => ({
 
     return (
       <div data-testid="create-project-sheet">
-        <div>{initialStartDate} - {initialEndDate}</div>
+        <div>{initialDraft.startDate} - {initialDraft.endDate}</div>
         <button
           type="button"
           onClick={() => {
@@ -260,16 +258,85 @@ describe('PageCalendar (モバイル)', () => {
     expect(await screen.findByTestId('create-project-sheet')).toHaveTextContent(`${todayIso} - ${todayIso}`)
   })
 
-  it('管理者でない場合はモバイル作成導線を出さない', async () => {
+  describe('日付からのマイルストーン作成', () => {
+    const permissions = (role: 'admin' | 'member' | 'viewer') => ({
+      wsRole: role, isHosting: false, isAdmin: role === 'admin', isMember: role !== 'viewer', isJoined: true, isGuest: false,
+    })
+    const renderPc = async () => {
+      mockCalendarApis([
+        makeProject({ id: 'old', title: '過去の山行', startDate: '2020-01-01', endDate: '2020-01-02' }),
+        makeProject({ id: 'now', title: '実施中の山行' }),
+        makeProject({ id: 'arc', title: '終わった山行', archived: true, startDate: '2020-01-01', endDate: '2020-01-02' }),
+      ])
+      const get = mockFetchWithAuth.getMockImplementation()!
+      mockFetchWithAuth.mockImplementation(async url => {
+        if (url === '/api/workspaces/members?status=active') return jsonResponse([])
+        if (url === '/api/projects/old/milestones') return jsonResponse({ id: 'm', projectId: 'old', title: '審査' })
+        return get(url)
+      })
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <div className="app-root"><PageCalendar openPanel={vi.fn()} /></div>
+        </QueryClientProvider>,
+      )
+      await screen.findAllByRole('button', { name: '実施中の山行' })
+      const grid = screen.getByTestId('month-calendar').lastElementChild as HTMLElement
+      vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 700, height: 600 } as DOMRect)
+      fireEvent.mouseDown(grid, { button: 0, clientX: 350, clientY: 250 })
+      fireEvent.mouseUp(grid, { clientX: 350, clientY: 250 })
+    }
+
+    it('管理者は入力を引き継いで切り替えられ、プロジェクトを選ぶまで作成できない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('admin'))
+      const user = userEvent.setup()
+      await renderPc()
+
+      await user.type(screen.getByLabelText(/プロジェクト名/), '審査')
+      await user.click(screen.getByRole('button', { name: 'マイルストーン' }))
+      const dialog = within(screen.getByRole('dialog', { name: 'マイルストーンを作成' }))
+      expect(dialog.getByLabelText(/マイルストーン名/)).toHaveValue('審査')
+      expect(dialog.getByLabelText('開始日')).not.toHaveValue('')
+      expect(dialog.queryByText('終わった山行')).not.toBeInTheDocument()
+
+      await user.click(dialog.getByRole('button', { name: '作成する' }))
+      expect(dialog.getByRole('alert')).toHaveTextContent('マイルストーンを追加する予定を選択してください')
+      expect(mockFetchWithAuth.mock.calls.some(([url]) => url.endsWith('/milestones') && url !== '/api/milestones')).toBe(false)
+
+      await user.type(dialog.getByPlaceholderText('プロジェクトを検索…'), '過去{Enter}')
+      expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+      await user.click(dialog.getByRole('button', { name: '作成する' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/projects/old/milestones')
+      // 作成したものがカレンダーに出るよう、横断一覧を取り直す
+      await waitFor(() => expect(mockFetchWithAuth.mock.calls.filter(([url]) => url === '/api/milestones')).toHaveLength(2))
+    })
+
+    it('メンバーはマイルストーンだけを作成でき、切り替えは出ない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('member'))
+      await renderPc()
+
+      expect(screen.getByRole('dialog', { name: 'マイルストーンを作成' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'マイルストーン' })).not.toBeInTheDocument()
+    })
+
+    it('閲覧のみのロールでは作成フォームを開かない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('viewer'))
+      await renderPc()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('作成権限のないゲストにはモバイル作成導線を出さない', async () => {
     const user = userEvent.setup()
     const today = new Date()
     const todayLabel = `${today.getMonth() + 1}月${today.getDate()}日(${['日', '月', '火', '水', '木', '金', '土'][today.getDay()]})`
     mockUseWorkspacePermissions.mockReturnValue({
-      wsRole: 'member',
+      wsRole: 'guest',
       isHosting: false,
       isAdmin: false,
       isJoined: true,
-      isGuest: false,
+      isGuest: true,
     })
 
     renderPage()
