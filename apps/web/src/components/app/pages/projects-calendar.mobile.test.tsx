@@ -150,12 +150,12 @@ function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200 })
 }
 
-function mockCalendarApis(projects: ProjectDto[] = []) {
+function mockCalendarApis(projects: ProjectDto[] = [], milestones: unknown[] = []) {
   mockFetchWithAuth.mockImplementation(async (url: string) => {
     if (url === '/api/projects') return jsonResponse(projects)
     if (url === '/api/projects/statuses') return jsonResponse([])
     if (url === '/api/calendar/google/status') return jsonResponse({ connected: false, configured: false })
-    if (url === '/api/milestones') return jsonResponse([])
+    if (url === '/api/milestones') return jsonResponse(milestones)
     throw new Error(`Unexpected fetch: ${url}`)
   })
 }
@@ -392,7 +392,7 @@ describe('PageCalendar (モバイル)', () => {
 
   describe('PCの月表示の「他 N 件」', () => {
     const renderOverflowingDay = async () => {
-      // 1週行に2行だけ収まる高さにし、4件の日を「1件 + 他 3 件」にする
+      // 1週行に2行だけ収まる高さにし、5件の日を「1件 + 他 4 件」にする
       vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue((28 + 4 + 24 * 2 - 2) * 6)
       const start = new Date(new Date().getFullYear(), new Date().getMonth(), 10)
       const end = new Date(start)
@@ -400,14 +400,17 @@ describe('PageCalendar (モバイル)', () => {
       mockCalendarApis([
         makeProject({ id: 'p1', title: '長期山行', startDate: iso(start), endDate: iso(end) }),
         ...['A', 'B', 'C'].map(name => makeProject({ id: name, title: `山行${name}`, startDate: iso(start), endDate: iso(start) })),
-      ])
+      ], [{
+        id: 'm1', projectId: 'p1', projectTitle: '長期山行', title: '準備', completed: false,
+        startDate: iso(start), endDate: iso(end), startTime: null, endTime: null,
+      }])
       const openPanel = vi.fn()
       render(
         <QueryClientProvider client={makeQueryClient()}>
           <div className="app-root"><PageCalendar openPanel={openPanel} /></div>
         </QueryClientProvider>,
       )
-      const more = await screen.findByRole('button', { name: /他 3 件/ })
+      const more = await screen.findByRole('button', { name: /他 4 件/ })
       return { openPanel, more, start, end }
     }
 
@@ -422,6 +425,7 @@ describe('PageCalendar (モバイル)', () => {
       for (const name of ['山行A', '山行B', '山行C']) expect(dialog.getByRole('button', { name })).toBeInTheDocument()
       const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
       expect(dialog.getByTitle('長期山行')).toHaveTextContent(`${md(start)}–${md(end)}`)
+      expect(dialog.getByTitle('長期山行 / 準備')).toHaveTextContent(`${md(start)}–${md(end)}`)
 
       await user.click(dialog.getByRole('button', { name: '山行C' }))
       expect(openPanel).toHaveBeenCalledWith(expect.objectContaining({ id: 'C' }))
@@ -444,7 +448,7 @@ describe('PageCalendar (モバイル)', () => {
 
       await user.click(more)
       await user.click(screen.getByTestId('day-events-backdrop'))
-      expect(screen.getAllByRole('button', { name: /他 3 件/ })).toHaveLength(1)
+      expect(screen.getAllByRole('button', { name: /他 4 件/ })).toHaveLength(1)
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
   })

@@ -835,7 +835,8 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
         row: e.row,
         item: {
           key: `m-${e.milestone.id}`, kind: 'milestone' as const, label: formatMilestoneLabel(e.milestone, t),
-          color: e.project?.statusColor ?? '#64748B', period: '', completed: e.milestone.completed,
+          color: e.project?.statusColor ?? '#64748B',
+          period: period(e.milestone.startDate, e.milestone.endDate), completed: e.milestone.completed,
           onClick: closeThen(() => onMilestoneClick(e.milestone)),
         },
       })),
@@ -981,7 +982,8 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
             ))
           ) : (
             <>
-              {visibility.projects.map((e, i) => {
+              {/* 高さが変わると表示中の並びが変わるため、添字ではなく予定と区間で識別する */}
+              {visibility.projects.map(e => {
                 const barColor = e.project.statusColor ?? '#9CA3AF'
                 const cfg = { bg: barColor + '18', bar: barColor, text: barColor }
                 const colW = 100 / 7
@@ -991,7 +993,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 return (
                   <button
-                    key={`c-${i}`}
+                    key={`c-${e.project.id}-${e.week}-${e.day}`}
                     onClick={() => onEventClick(e.project)}
                     style={{
                       position: 'absolute', left, top, width,
@@ -1013,7 +1015,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   </button>
                 )
               })}
-              {visibility.milestones.map((e, i) => {
+              {visibility.milestones.map(e => {
                 const barColor = e.project?.statusColor ?? '#64748B'
                 const label = formatMilestoneLabel(e.milestone, t)
                 const colW = 100 / 7
@@ -1023,7 +1025,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 return (
                   <MilestoneDotText
-                    key={`m-${i}`}
+                    key={`m-${e.milestone.id}-${e.week}-${e.day}`}
                     label={label}
                     color={barColor}
                     completed={e.milestone.completed}
@@ -1032,7 +1034,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   />
                 )
               })}
-              {visibility.gcal.map((e, i) => {
+              {visibility.gcal.map(e => {
                 const colW = 100 / 7
                 const left = `calc(${e.day * colW}% + 4px)`
                 const width = `calc(${e.span * colW}% - 8px)`
@@ -1040,7 +1042,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 const el = (
                   <div
-                    key={`g-${i}`}
+                    key={`g-${e.id}-${e.week}-${e.day}-${e.row}`}
                     style={{
                       position: 'absolute', left, top, width,
                       height: EVENT_H, borderRadius: 5,
@@ -1060,7 +1062,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 if (e.htmlLink) {
                   return (
                     <a
-                      key={`g-${i}`}
+                      key={`g-${e.id}-${e.week}-${e.day}-${e.row}`}
                       href={e.htmlLink}
                       target="_blank"
                       rel="noopener noreferrer"
