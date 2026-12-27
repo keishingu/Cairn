@@ -47,6 +47,7 @@ const { routerPush, fetchWithAuthMock, toastSuccess, toastError, markChannelRead
     emptyChannel: false,
     latestMessagesFetching: false,
     messageContent: 'hello',
+    reactions: [] as Array<{ emoji: string; count: number; mine: boolean; userNames: string[] }>,
     workspaceMembers: [] as Array<{ userId: string; displayName: string; role: 'member' | 'guest' }>,
     projectChannels: [] as Array<{ channelId: string; projectId: string }>,
     projectChannelsResolved: true,
@@ -73,7 +74,7 @@ vi.mock('@/lib/chat/client', () => ({
   useChannelMessages: () => ({
     data: chatThreadState.emptyChannel ? [] : [{
       id: 'message-1', content: chatThreadState.messageContent, messageType: 'text', senderId: 'user-2', senderName: 'Alice', senderAvatarUrl: null,
-      createdAt: '2026-08-23T12:00:00.000Z', isEdited: false, reactions: [], attachments: [], parentMessageId: null,
+      createdAt: '2026-08-23T12:00:00.000Z', isEdited: false, reactions: chatThreadState.reactions, attachments: [], parentMessageId: null,
       replyTo: null, bookmarked: false, linkedTasks: [], blocked: false,
     }],
     isLoading: false,
@@ -997,6 +998,54 @@ describe('リアクションした人の表示', () => {
     expect(dialog).toHaveTextContent('メンバー12')
   })
 
+  it('幅が十分あるPCでは、2人までの名前と残り人数をチップに出し、全員見えていればツールチップを出さない', async () => {
+    const user = userEvent.setup()
+    const message = (
+      <ChatMessage
+        messageId="message-reactions"
+        messageType="text"
+        senderId="user-2"
+        currentUserId="user-1"
+        senderName="Alice"
+        createdAt="2026-06-25T12:00:00.000Z"
+        isEdited={false}
+        content="hello"
+        reactions={[
+          { emoji: '👍', count: 4, mine: false, userNames: ['メンバーA', 'メンバーB', 'メンバーC', 'メンバーD'] },
+          { emoji: '🎉', count: 1, mine: false, userNames: ['メンバーB'] },
+        ]}
+        attachments={[]}
+        replyTo={null}
+        bookmarked={false}
+        onReact={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onCheckboxToggle={vi.fn()}
+        onReply={vi.fn()}
+        onBookmark={vi.fn()}
+        onMakeTask={vi.fn()}
+        onJumpToMessage={vi.fn()}
+        onCopyLink={vi.fn()}
+        onImageClick={vi.fn()}
+        showReactionNames
+      />
+    )
+    const { rerender } = render(message)
+
+    const many = screen.getByRole('button', { name: /👍 4/ })
+    const single = screen.getByRole('button', { name: /🎉 1/ })
+    expect(many).toHaveTextContent('👍 4メンバーA、メンバーB、他 2 人')
+    expect(single).toHaveTextContent('🎉 1メンバーB')
+
+    await user.hover(single)
+    expect(screen.getAllByText('メンバーB')).toHaveLength(1)
+    await user.hover(many)
+    expect(screen.getByText('メンバーA、メンバーB、メンバーC、メンバーD')).toBeInTheDocument()
+
+    rerender(cloneElement(message, { showReactionNames: false }))
+    expect(screen.getByRole('button', { name: /👍 4/ }).textContent).toBe('👍 4')
+  })
+
   it('PCで画面の右上に近いリアクションは、ツールチップをボタンの右端に揃えて下に出す', async () => {
     const user = userEvent.setup()
     render(
@@ -1034,6 +1083,52 @@ describe('リアクションした人の表示', () => {
     expect(tooltip.style.left).toBe('')
     expect(tooltip.style.top).toBe('70px')
     expect(tooltip.style.bottom).toBe('')
+  })
+})
+
+describe('リアクションした人の名前の幅による切り替え', () => {
+  const resizeCallbacks = new Set<() => void>()
+  let width = 0
+  let clientWidthSpy: { mockRestore: () => void }
+  const originalResizeObserver = globalThis.ResizeObserver
+
+  beforeEach(() => {
+    chatThreadState.reactions = [{ emoji: '👍', count: 1, mine: false, userNames: ['メンバーA'] }]
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: () => void) { resizeCallbacks.add(callback) }
+      observe() {}
+      unobserve() {}
+      disconnect() { resizeCallbacks.delete(this.callback) }
+    })
+    clientWidthSpy = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+  })
+
+  afterEach(() => {
+    chatThreadState.reactions = []
+    // localStorage のスタブまで外さないよう、ここで差し替えた分だけ戻す
+    vi.stubGlobal('ResizeObserver', originalResizeObserver)
+    clientWidthSpy.mockRestore()
+  })
+
+  const renderThread = (isMobile: boolean) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ChatThread channelId="channel-1" {...(isMobile ? { isMobile: true } : {})} />
+    </QueryClientProvider>,
+  )
+
+  it('PCではメッセージ欄が640px以上のときだけ名前を出す', () => {
+    width = 640
+    renderThread(false)
+    expect(screen.getByRole('button', { name: /👍 1/ })).toHaveTextContent('メンバーA')
+    width = 639
+    act(() => resizeCallbacks.forEach(callback => callback()))
+    expect(screen.getByRole('button', { name: /👍 1/ })).not.toHaveTextContent('メンバーA')
+  })
+
+  it('モバイルでは幅があっても名前を出さない', () => {
+    width = 900
+    renderThread(true)
+    expect(screen.getByRole('button', { name: /👍 1/ })).not.toHaveTextContent('メンバーA')
   })
 })
 
