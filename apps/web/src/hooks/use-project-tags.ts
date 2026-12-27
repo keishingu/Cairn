@@ -11,11 +11,11 @@ const API = '/api/projects/tags'
 
 type Translate = ReturnType<typeof useT>
 
-// API のエラー文は日本語固定なので、そのまま出さずに表示言語の文言へ置き換える
+// API のエラー文は日本語固定、通信エラーはブラウザの英文なので、どちらも表示言語の文言へ置き換える
 async function request(t: Translate, url: string, init: RequestInit | undefined, fallback: string) {
-  const response = await (init ? fetchWithAuth(url, init) : fetchWithAuth(url))
-  if (!response.ok) {
-    throw new Error(t(response.status === 409 ? 'A tag with this name already exists' : fallback))
+  const response = await (init ? fetchWithAuth(url, init) : fetchWithAuth(url)).catch(() => null)
+  if (!response?.ok) {
+    throw new Error(t(response?.status === 409 ? 'A tag with this name already exists' : fallback))
   }
   return response
 }
