@@ -312,52 +312,72 @@ export async function POST(req: Request) {
       coverPhotoUrl = await fetchAndStoreCoverFromPlace(parsed.data.placePhotoName)
     }
 
-    const [inserted] = await db
-      .insert(projects)
-      .values({
+    const inserted = await db.transaction(async (tx) => {
+      if (selectedTags.length > 0) {
+        // 上の確認の後、カバー写真の取得中にタグが削除されることがある。割当まで削除を待たせ、
+        // 既に消えていたらプロジェクトごと作らない（タグの無いプロジェクトだけが残らないようにする）
+        const lockedTags = await tx
+          .select({ id: tags.id })
+          .from(tags)
+          .where(and(inArray(tags.id, tagIds), eq(tags.workspaceId, ctx.workspaceId)))
+          .for('key share')
+        if (lockedTags.length !== tagIds.length) return null
+      }
+
+      const [row] = await tx
+        .insert(projects)
+        .values({
+          workspaceId: ctx.workspaceId,
+          title: parsed.data.title,
+          description: parsed.data.description ?? null,
+          statusId: parsed.data.statusId ?? null,
+          startDate: parsed.data.startDate ?? null,
+          endDate: parsed.data.endDate ?? null,
+          coverPhotoUrl,
+          location: parsed.data.location ?? null,
+          placeId: parsed.data.placeId ?? null,
+          createdBy: ctx.userId,
+        })
+        .returning({ id: projects.id, title: projects.title, description: projects.description, startDate: projects.startDate, endDate: projects.endDate, coverPhotoUrl: projects.coverPhotoUrl, location: projects.location })
+
+      if (!row) throw new Error('Insert returned no rows')
+
+      await tx.insert(channels).values({
         workspaceId: ctx.workspaceId,
-        title: parsed.data.title,
-        description: parsed.data.description ?? null,
-        statusId: parsed.data.statusId ?? null,
-        startDate: parsed.data.startDate ?? null,
-        endDate: parsed.data.endDate ?? null,
-        coverPhotoUrl,
-        location: parsed.data.location ?? null,
-        placeId: parsed.data.placeId ?? null,
-        createdBy: ctx.userId,
+        projectId: row.id,
+        type: 'project',
       })
-      .returning({ id: projects.id, title: projects.title, description: projects.description, startDate: projects.startDate, endDate: projects.endDate, coverPhotoUrl: projects.coverPhotoUrl, location: projects.location })
 
-    if (!inserted) throw new Error('Insert returned no rows')
+      if (selectedTags.length > 0) {
+        await tx.insert(projectTags).values(selectedTags.map(tag => ({ projectId: row.id, tagId: tag.id })))
+      }
 
-    await db.insert(channels).values({
-      workspaceId: ctx.workspaceId,
-      projectId: inserted.id,
-      type: 'project',
+      if (selectedMemberIds.length > 0) {
+        const [defaultRole] = await tx
+          .select({ id: projectRoles.id })
+          .from(projectRoles)
+          .where(and(eq(projectRoles.workspaceId, ctx.workspaceId), eq(projectRoles.legacyRole, 'member')))
+
+        await tx.insert(projectMembers).values(
+          selectedMemberIds.map(userId => ({
+            projectId: row.id,
+            userId,
+            role: 'member' as const,
+            roleId: defaultRole?.id ?? null,
+            attendance: 'attending' as const,
+          })),
+        )
+      }
+
+      return row
     })
-
-    if (selectedTags.length > 0) {
-      await db.insert(projectTags).values(selectedTags.map(tag => ({ projectId: inserted.id, tagId: tag.id })))
+    if (!inserted) {
+      return NextResponse.json({ error: 'タグが見つかりません' }, { status: 422 })
     }
 
     let memberNames: string[] = []
     let memberAvatarUrls: (string | null)[] = []
     if (selectedMemberIds.length > 0) {
-      const [defaultRole] = await db
-        .select({ id: projectRoles.id })
-        .from(projectRoles)
-        .where(and(eq(projectRoles.workspaceId, ctx.workspaceId), eq(projectRoles.legacyRole, 'member')))
-
-      await db.insert(projectMembers).values(
-        selectedMemberIds.map(userId => ({
-          projectId: inserted.id,
-          userId,
-          role: 'member' as const,
-          roleId: defaultRole?.id ?? null,
-          attendance: 'attending' as const,
-        })),
-      )
-
       const memberRows = await db
         .select({
           userId: profiles.id,

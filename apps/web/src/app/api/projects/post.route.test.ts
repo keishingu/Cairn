@@ -20,7 +20,9 @@ const { mockGetAuthContext, mockRequireRole, mockDb } = vi.hoisted(() => {
   const mockDb = {
     insert: vi.fn(),
     select: vi.fn(),
+    transaction: vi.fn(),
   }
+  mockDb.transaction.mockImplementation((run: (tx: typeof mockDb) => unknown) => run(mockDb))
   return { mockGetAuthContext, mockRequireRole, mockDb }
 })
 
@@ -146,6 +148,7 @@ describe('POST /api/projects', () => {
   it('選んだ複数のタグを保存して返す', async () => {
     const rows = [{ id: TAG_A, name: 'アイス', color: 'blue' }, { id: TAG_B, name: 'フリー', color: 'amber' }]
     mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) })
+    mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ for: async () => rows }) }) })
     const tagValues = vi.fn().mockResolvedValue(undefined)
     mockDb.insert
       .mockReturnValueOnce({ values: () => ({ returning: async () => [{ id: PROJECT_ID, title: '湯川' }] }) })
@@ -158,6 +161,16 @@ describe('POST /api/projects', () => {
       { projectId: PROJECT_ID, tagId: TAG_B },
     ])
     expect(await res.json()).toMatchObject({ tags: rows })
+  })
+
+  it('確認の後にタグが削除されていたら、プロジェクトを作らず 422 を返す', async () => {
+    const rows = [{ id: TAG_A, name: 'アイス', color: 'blue' }, { id: TAG_B, name: 'フリー', color: 'amber' }]
+    mockDb.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ for: async () => [rows[0]] }) }) })
+    const res = await postWithTags()
+    expect(res.status).toBe(422)
+    expect(mockDb.insert).not.toHaveBeenCalled()
   })
 
   it('ワークスペースに無いタグが混ざっていたらプロジェクトを作らない', async () => {
