@@ -5,7 +5,7 @@ import { fetchWithOfflineCache } from '../lib/offline-cache-store'
 
 export interface NotificationDto {
   id: string
-  type: 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai'
+  type: 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai' | 'milestone'
   title: string
   body: string
   data: Record<string, string> | null

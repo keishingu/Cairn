@@ -3,7 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { FEATURE_FLAGS, patchMeSchema } from '@cairn/shared'
-import type { AccentId, AppearanceTheme, CalendarWeekStart, LocalePreference } from '@cairn/shared'
+import type { AccentId, AppearanceTheme, CalendarWeekStart, LocalePreference, MilestoneReminderMinutes } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { workspaceMemberDisplayName } from '@/lib/workspace-member-display-name'
 import type { UserStatus } from '@/lib/user-status'
@@ -22,6 +22,7 @@ export interface CurrentUserDto {
   accentId: AccentId
   locale: LocalePreference
   calendarWeekStart: CalendarWeekStart
+  milestoneReminderMinutes: MilestoneReminderMinutes
 }
 
 export async function GET() {
@@ -51,6 +52,7 @@ export async function GET() {
         accentId: profiles.accentId,
         locale: profiles.locale,
         calendarWeekStart: profiles.calendarWeekStart,
+        milestoneReminderMinutes: profiles.milestoneReminderMinutes,
         status: workspaceMembers.status,
         statusMessage: workspaceMembers.statusMessage,
         wsRole: workspaceMembers.role,
@@ -80,6 +82,7 @@ export async function GET() {
       accentId: row.accentId as AccentId,
       locale: row.locale as LocalePreference,
       calendarWeekStart: row.calendarWeekStart as CalendarWeekStart,
+      milestoneReminderMinutes: row.milestoneReminderMinutes as MilestoneReminderMinutes,
     } satisfies CurrentUserDto)
   } catch (err) {
     console.error('[/api/me] DB query failed:', err)
@@ -121,6 +124,7 @@ export async function PATCH(req: Request) {
       || b.accentId !== undefined
       || b.locale !== undefined
       || b.calendarWeekStart !== undefined
+      || b.milestoneReminderMinutes !== undefined
     ) {
       await db.transaction(async (tx) => {
         const profileUpdate: {
@@ -130,6 +134,7 @@ export async function PATCH(req: Request) {
           accentId?: AccentId
           locale?: LocalePreference
           calendarWeekStart?: CalendarWeekStart
+          milestoneReminderMinutes?: MilestoneReminderMinutes
           updatedAt: Date
         } = {
           updatedAt: new Date(),
@@ -140,6 +145,7 @@ export async function PATCH(req: Request) {
         if (b.accentId !== undefined) profileUpdate.accentId = b.accentId
         if (b.locale !== undefined) profileUpdate.locale = b.locale
         if (b.calendarWeekStart !== undefined) profileUpdate.calendarWeekStart = b.calendarWeekStart
+        if (b.milestoneReminderMinutes !== undefined) profileUpdate.milestoneReminderMinutes = b.milestoneReminderMinutes
 
         await tx.update(profiles).set(profileUpdate).where(eq(profiles.id, ctx.userId))
 
@@ -188,6 +194,7 @@ export async function PATCH(req: Request) {
       ...(b.accentId !== undefined ? { accentId: b.accentId } : {}),
       ...(b.locale !== undefined ? { locale: b.locale } : {}),
       ...(b.calendarWeekStart !== undefined ? { calendarWeekStart: b.calendarWeekStart } : {}),
+      ...(b.milestoneReminderMinutes !== undefined ? { milestoneReminderMinutes: b.milestoneReminderMinutes } : {}),
     })
   } catch (err) {
     console.error('[PATCH /api/me]', err)

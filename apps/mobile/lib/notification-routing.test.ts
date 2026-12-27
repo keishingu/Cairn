@@ -7,7 +7,7 @@ import {
 
 function notification(
   overrides: Partial<{
-    type: 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai'
+    type: 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai' | 'milestone'
     data: Record<string, string> | null
   }> = {},
 ) {
@@ -49,6 +49,14 @@ describe('通知からの画面遷移', () => {
         }),
       ),
     ).toEqual({ kind: 'channel', channelId: 'ch-2' })
+  })
+
+  it('マイルストーンの開始前通知は専用チャットへ送る', () => {
+    expect(
+      routeFromNotification(
+        notification({ type: 'milestone', data: { channelId: 'ch-3', url: '/chats/ch-3' } }),
+      ),
+    ).toEqual({ kind: 'channel', channelId: 'ch-3' })
   })
 
   it('通知にメッセージ ID があれば、スレッドへの移動後も辿れるよう遷移先に渡す', () => {

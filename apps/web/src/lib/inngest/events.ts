@@ -37,3 +37,8 @@ export type TaskAssignedEvent = {
     assignerName: string
   }
 }
+
+export type MilestoneReminderDueEvent = {
+  name: 'milestone/start-reminder.due'
+  data: { milestoneId: string }
+}

@@ -33,6 +33,13 @@ describe('patchMeSchema', () => {
     expect(patchMeSchema.safeParse({ calendarWeekStart: 'monday' }).success).toBe(true)
     expect(patchMeSchema.safeParse({ calendarWeekStart: 'friday' }).success).toBe(false)
   })
+
+  it('マイルストーンの開始前通知は選択肢の分数だけ受け入れる', () => {
+    expect(patchMeSchema.safeParse({ milestoneReminderMinutes: 0 }).success).toBe(true)
+    expect(patchMeSchema.safeParse({ milestoneReminderMinutes: 1440 }).success).toBe(true)
+    expect(patchMeSchema.safeParse({ milestoneReminderMinutes: 5 }).success).toBe(false)
+    expect(patchMeSchema.safeParse({ milestoneReminderMinutes: '30' }).success).toBe(false)
+  })
 })
 
 describe('patchProfileAttributesSchema', () => {
