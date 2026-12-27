@@ -55,6 +55,7 @@ import {
 import { writeStoredCalendarWeekStart } from '@/lib/calendar-week-start'
 import { createClient as createSupabaseClient } from '@/lib/supabase/client'
 import { LoginMethodsSettings } from '../login-methods-settings'
+import { ProjectTagsSettings } from '../project-tags-settings'
 import { ProfileAttributesSettings } from '../profile-attributes-settings'
 import { AutomationsSettings } from '../automations-settings'
 import { SettingsProjectRoles } from '../settings-project-roles'
@@ -3868,6 +3869,7 @@ export function getSettingsNavGroups(
     { id: 'general', label: 'Workspace settings', icon: 'settings' },
     { id: 'workflow', label: 'Workflow', icon: 'flag' },
     { id: 'project-roles', label: 'Roles', icon: 'users' },
+    { id: 'project-tags', label: 'Project tags', icon: 'hash' },
     { id: 'profile-attributes', label: 'Profile attributes', icon: 'hash' },
     { id: 'ai', label: 'AI agent', icon: 'sparkles' },
     // 一覧は member 以上だけが見られる（API もゲストを 403 にする）ため、ゲストには項目ごと出さない
@@ -3927,6 +3929,7 @@ const SETTINGS_SECTION_COMPONENTS: Record<string, React.ComponentType> = {
   general: SettingsWorkspaceGeneral,
   workflow: SettingsWorkflow,
   'project-roles': SettingsProjectRoles,
+  'project-tags': ProjectTagsSettings,
   'profile-attributes': ProfileAttributesSettings,
   ai: SettingsAI,
   automations: AutomationsSettings,

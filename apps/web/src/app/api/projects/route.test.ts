@@ -35,6 +35,8 @@ vi.mock('@cairn/db', () => ({
   profiles:       { id: 'pr.id', displayName: 'pr.displayName' },
   workspaceMembers: { workspaceId: 'wm.workspaceId', userId: 'wm.userId', role: 'wm.role', displayName: 'wm.displayName', avatarUrl: 'wm.avatarUrl' },
   activeWorkspaceMembers: { workspaceId: 'awm.workspaceId', userId: 'awm.userId', role: 'awm.role' },
+  projectTags:    { projectId: 'pt.projectId', tagId: 'pt.tagId' },
+  tags:           { id: 'tag.id', name: 'tag.name', color: 'tag.color' },
   workspaceProfileAttributes: { id: 'attr.id', name: 'attr.name', workspaceId: 'attr.workspaceId' },
 }))
 
@@ -44,6 +46,7 @@ vi.mock('drizzle-orm', () => ({
   count: vi.fn(() => 'count'),
   inArray: vi.fn(() => 'inArray'),
   isNull: vi.fn(() => 'isNull'),
+  asc: vi.fn(),
   desc: vi.fn((column: unknown) => ({ desc: column })),
   sql: Object.assign(vi.fn(() => 'sql'), { raw: vi.fn() }),
 }))
@@ -94,6 +97,7 @@ describe('GET /api/projects', () => {
       .mockReturnValueOnce(chain([]))                         // 4. メンバー名
       .mockReturnValueOnce(chain([{ projectId: PROJ_1, role: 'member' }]))   // 5. 自分の参加プロジェクト
       .mockReturnValueOnce(chain([]))                         // 6. タスク数
+      .mockReturnValueOnce(chain([]))                         // 7. タグ
 
     const { GET } = await import('./route')
     const res = await GET()
@@ -130,14 +134,15 @@ describe('GET /api/projects', () => {
       .mockReturnValueOnce(chain([]))                          // 3. メンバー名
       .mockReturnValueOnce(chain([]))                          // 4. 自分の参加プロジェクト
       .mockReturnValueOnce(chain([]))                          // 5. タスク数
+      .mockReturnValueOnce(chain([]))                          // 6. タグ
 
     const { GET } = await import('./route')
     const res = await GET()
     expect(res.status).toBe(200)
     const body = await res.json() as { id: string }[]
     expect(body).toHaveLength(2)
-    // ゲストフィルタの追加selectも WSロール確認クエリも呼ばれない（本体の5回のみ）
-    expect(mockDb.select).toHaveBeenCalledTimes(5)
+    // ゲストフィルタの追加selectも WSロール確認クエリも呼ばれない（本体の6回のみ）
+    expect(mockDb.select).toHaveBeenCalledTimes(6)
   })
 
   it('可視プロジェクトのみに集計クエリを絞る', async () => {
@@ -151,6 +156,7 @@ describe('GET /api/projects', () => {
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([{ projectId: PROJ_1, role: 'member' }]))
       .mockReturnValueOnce(chain([{ projectId: PROJ_1, total: 5, completed: 2 }]))
+      .mockReturnValueOnce(chain([]))
 
     const drizzle = await import('drizzle-orm')
     const { GET } = await import('./route')
@@ -179,6 +185,7 @@ describe('GET /api/projects', () => {
         { projectId: 'proj-00000003', role: 'subleader' },
       ]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))
 
     const { GET } = await import('./route')
     const res = await GET()
@@ -191,9 +198,30 @@ describe('GET /api/projects', () => {
     ])
   })
 
+  it('プロジェクトごとに複数のタグを返し、無いプロジェクトは空配列にする', async () => {
+    mockDb.select
+      .mockReturnValueOnce(chain([{ id: PROJ_1 }, { id: PROJ_2 }]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([
+        { projectId: PROJ_1, id: 't1', name: 'アイスクライミング', color: 'blue' },
+        { projectId: PROJ_1, id: 't2', name: 'フリークライミング', color: 'amber' },
+      ]))
+    const { GET } = await import('./route')
+    const body = await (await GET()).json()
+    expect(body[0].tags).toEqual([
+      { id: 't1', name: 'アイスクライミング', color: 'blue' },
+      { id: 't2', name: 'フリークライミング', color: 'amber' },
+    ])
+    expect(body[1].tags).toEqual([])
+  })
+
   it('最新投稿の送信者と本文を返し、メンションと改行を表示用に整える', async () => {
     mockDb.select
       .mockReturnValueOnce(chain([{ id: PROJ_1 }, { id: PROJ_2 }]))
+      .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
@@ -219,6 +247,7 @@ describe('GET /api/projects', () => {
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
       .mockReturnValueOnce(chain([]))
+      .mockReturnValueOnce(chain([]))
     const drizzle = await import('drizzle-orm')
     const { GET } = await import('./route')
     await GET()
@@ -226,7 +255,7 @@ describe('GET /api/projects', () => {
     expect(drizzle.inArray).toHaveBeenCalledWith('ch.projectId', [PROJ_1])
     expect(drizzle.eq).toHaveBeenCalledWith('ch.type', 'project')
     expect(drizzle.isNull).toHaveBeenCalledWith('msg.deletedAt')
-    expect(selectChains[5]?.['orderBy']).toHaveBeenCalledWith('ch.projectId', { desc: 'msg.createdAt' }, { desc: 'msg.id' })
+    expect(selectChains[6]?.['orderBy']).toHaveBeenCalledWith('ch.projectId', { desc: 'msg.createdAt' }, { desc: 'msg.id' })
     const calls = vi.mocked(drizzle.sql).mock.calls
     const privateCheck = calls.find(([parts]) => (parts as TemplateStringsArray).join('').includes('= false or exists'))
     expect(privateCheck).toEqual(expect.arrayContaining(['ch.isPrivate', 'cm.channelId', 'ch.id', 'cm.userId', USER_ID]))

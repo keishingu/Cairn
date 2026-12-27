@@ -9,6 +9,7 @@ import type { WorkspaceMemberDto } from '@/app/api/workspaces/members/route'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import { LocationInput } from '../location-input'
 import { useT } from '@/components/locale-provider'
+import { ProjectTagPicker } from '../project-tag-picker'
 import { MobileFormSheet } from './form-sheet'
 import { DateRangePicker } from './date-range-sheet'
 
@@ -22,6 +23,7 @@ async function createProject(body: {
   placeId?: string | undefined
   placePhotoName?: string | undefined
   memberUserIds?: string[] | undefined
+  tagIds?: string[] | undefined
 }, t: (message: string, values?: Record<string, string | number>) => string): Promise<ProjectDto> {
   const res = await fetchWithAuth('/api/projects', {
     method: 'POST',
@@ -72,6 +74,7 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
   const [placePhotos, setPlacePhotos] = React.useState<PlacePhoto[]>([])
   const [selectedPhotoName, setSelectedPhotoName] = React.useState<string | null>(null)
   const [memberUserIds, setMemberUserIds] = React.useState<string[]>([])
+  const [tagIds, setTagIds] = React.useState<string[]>([])
   const [photosLoading, setPhotosLoading] = React.useState(false)
   const [titleError, setTitleError] = React.useState('')
   const [endDateError, setEndDateError] = React.useState('')
@@ -118,6 +121,7 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
       placeId: placeId || undefined,
       placePhotoName: selectedPhotoName ?? undefined,
       memberUserIds: memberUserIds.length > 0 ? memberUserIds : undefined,
+      tagIds: tagIds.length > 0 ? tagIds : undefined,
     })
   }
 
@@ -168,6 +172,15 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
           rows={3}
           style={{ ...inputStyle, height: 'auto', padding: '10px 12px', resize: 'none', lineHeight: 1.55 }}
         />
+      </div>
+
+      {/* Tags */}
+      <div>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--text-2)' }}>{t('Tags')}</span>
+          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-4)' }}>{tagIds.length > 0 ? t('{count} selected', { count: tagIds.length }) : t('Optional')}</span>
+        </div>
+        <ProjectTagPicker value={tagIds} onChange={setTagIds}/>
       </div>
 
       {/* Location */}

@@ -443,6 +443,25 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         return { kind: 'date_order' as const }
       }
 
+      if (b.tagIds !== undefined) {
+        const { inArray } = await import('drizzle-orm')
+        const { projectTags, tags } = await import('@cairn/db')
+        const nextTagIds = b.tagIds
+        if (nextTagIds.length > 0) {
+          const found = await tx
+            .select({ id: tags.id })
+            .from(tags)
+            .where(and(inArray(tags.id, nextTagIds), eq(tags.workspaceId, ctx.workspaceId)))
+            // 割当の追加までに設定画面でタグが削除されないようにする
+            .for('key share')
+          if (found.length !== nextTagIds.length) return { kind: 'tag_not_found' as const }
+        }
+        await tx.delete(projectTags).where(eq(projectTags.projectId, id))
+        if (nextTagIds.length > 0) {
+          await tx.insert(projectTags).values(nextTagIds.map((tagId) => ({ projectId: id, tagId })))
+        }
+      }
+
       const [row] = await tx
         .update(projects)
         .set(set)
@@ -479,6 +498,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
     if (outcome.kind === 'date_order') {
       return NextResponse.json({ error: DATE_ORDER_ERROR }, { status: 422 })
+    }
+    if (outcome.kind === 'tag_not_found') {
+      return NextResponse.json(
+        { error: 'タグが見つかりません。再読み込みしてください' },
+        { status: 422 },
+      )
     }
     const updated = { id: outcome.id }
 

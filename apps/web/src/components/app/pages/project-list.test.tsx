@@ -16,7 +16,7 @@ const project: ProjectDto = {
   statusName: '計画中', statusColor: '#3b82f6', startDate: '2026-11-15', endDate: null,
   memberCount: 2, memberNames: ['送信者', '参加者'], memberAvatarUrls: [null, null],
   taskCount: 1, completedTaskCount: 1, isHosting: true, isJoined: true, archived: false,
-  coverPhotoIdx: 0, coverPhotoUrl: null, location: null, placeId: null,
+  coverPhotoIdx: 0, coverPhotoUrl: null, location: null, placeId: null, tags: [],
 }
 
 function renderList(isMobile: boolean, latestMessage: ProjectDto['latestMessage'], isError = false) {

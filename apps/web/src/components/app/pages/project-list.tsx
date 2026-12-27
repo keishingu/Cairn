@@ -12,6 +12,7 @@ import { useProjectsScope, filterProjectsByScope } from '@/hooks/use-projects-sc
 import { useProjectLabel } from '@/lib/use-workspace-settings'
 import { STORAGE_KEYS } from '@/lib/storage-keys'
 import { CreateProjectModal } from './create-project-modal'
+import { ProfileAttributeBadges } from '../profile-attribute-badges'
 import { FilterPopover } from './filter-popover'
 import { useWorkspacePermissions } from '@/hooks/use-current-user'
 import { useListSelection } from '@/hooks/use-list-selection'
@@ -414,7 +415,10 @@ export const ProjectListView = ({ openPanel, isMobile, externalSearch }: Project
                   onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = selected ? 'var(--accent-soft)' : 'transparent'}
                 >
                   <span style={{ width: 10, height: 10, borderRadius: 3, background: accent }}/>
-                  <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</div>
+                    <ProfileAttributeBadges attributes={p.tags} compact/>
+                  </div>
                   <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                     <StatusChip name={p.statusName ?? ''} color={p.statusColor ?? '#9CA3AF'}/>
                     {isSearching && p.archived && <ArchivedBadge/>}
@@ -463,6 +467,7 @@ export const ProjectListView = ({ openPanel, isMobile, externalSearch }: Project
                       <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginBottom: 8 }}>
                         {formatDates(p.startDate, p.endDate)}
                       </div>
+                      {p.tags.length > 0 && <div style={{ marginBottom: 8 }}><ProfileAttributeBadges attributes={p.tags} compact/></div>}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <StatusChip name={p.statusName ?? ''} color={p.statusColor ?? '#9CA3AF'}/>
                         {isSearching && p.archived && <ArchivedBadge/>}
@@ -499,6 +504,7 @@ export const ProjectListView = ({ openPanel, isMobile, externalSearch }: Project
                   <div style={{ padding: '12px 14px 14px' }}>
                     <div style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: 'var(--text)', marginBottom: 2 }}>{p.title}</div>
                     <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginBottom: 10 }}>{formatDates(p.startDate, p.endDate)} · {t('{count} people', { count: p.memberCount })}</div>
+                    {p.tags.length > 0 && <div style={{ marginBottom: 10 }}><ProfileAttributeBadges attributes={p.tags} compact/></div>}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <AvatarStack names={p.memberNames} urls={p.memberAvatarUrls} size={22}/>
                       {p.taskCount > 0 && (

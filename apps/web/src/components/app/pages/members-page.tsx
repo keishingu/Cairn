@@ -247,6 +247,7 @@ export const PageMembers = ({ initialUserId, isMobile, externalSearch }: PageMem
       coverPhotoUrl:      null,
       location:           null,
       placeId:            null,
+      tags:               viewerEntry?.tags ?? [],
     })
   }
 
