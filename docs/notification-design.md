@@ -47,7 +47,25 @@
 - 実装: `apps/web/src/lib/inngest/functions.ts` の `onMessageCreated`、既読化は `apps/web/src/app/api/channels/[channelId]/read/route.ts`
 
 - 閲覧中 Push の判定（`classifyPushRecipients`）も同じファイル。10 秒猶予（`PUSH_GRACE_PERIOD`、Inngest `step.sleep`）後に既読を `last_read_at >= created_at` または `last_read_message_id` 一致で判定し、猶予中に削除されたメッセージの Push も送らない。タスク割り当て Push は対象外
-- 未実装: チャンネル別通知レベル・ミュート・DND、時間ベースのリマインダー、ファイル添付通知の廃止（バッジのみ化）。構想は [`archive/notification-ux-redesign.md`](./archive/notification-ux-redesign.md)
+- 未実装: チャンネル別通知レベル・ミュート・DND、ファイル添付通知の廃止（バッジのみ化）。構想は [`archive/notification-ux-redesign.md`](./archive/notification-ux-redesign.md)
+
+## マイルストーンの開始前通知
+
+開始が近い未完了のマイルストーンを、アプリ内通知（`type='milestone'`）と Push で知らせる。タップするとマイルストーンの専用チャットへ移る。
+
+| 項目 | 仕様 |
+|---|---|
+| 宛先 | プロジェクトの参加メンバー（`project_members`）のうち active な人 |
+| 開始時刻あり | 開始の30分前。個人設定（`profiles.milestone_reminder_minutes`）で 10分・30分・1時間・1日前から選ぶ。`0` はオフで、日付だけのマイルストーンの通知も止める |
+| 開始時刻なし | 前日 18:00（個人設定の分数は使わない） |
+| 対象外 | 完了済み、アーカイブ済みプロジェクト、開始日なし（終了日だけのものを含む）、開始日時を過ぎたもの |
+
+- 日付・時刻はカレンダー・iCal と同じく Asia/Tokyo として扱う
+- Inngest の `dispatch-milestone-reminders`（5分ごと）が対象を探し、`on-milestone-reminder-due` が通知の作成と Push を行う。cron は実行数を抑えるため step に分けず、対象があるときだけイベントを送る。通知は最大で約5分遅れる
+- 判定は「通知時刻を過ぎ、まだ始まっていない」。通知時刻の後に作成・変更された予定や、cron が止まっていた分も、開始前なら次の回で通知する
+- 二重送信は `milestone_start_reminders` の主キー（マイルストーン・宛先・開始日時）で防ぐ。日程が変わると開始日時が変わるので、新しい日時で改めて通知する
+- Push の送信失敗は再試行しない（全員へ送り直すと二重に届くため）。アプリ内通知は残る
+- 実装: `apps/web/src/lib/milestones/start-reminders.ts`、`apps/web/src/lib/inngest/milestone-reminder-job.ts`
 
 ## チャット一覧の未読表示
 

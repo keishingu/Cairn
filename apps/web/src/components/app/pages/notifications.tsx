@@ -20,6 +20,7 @@ const TYPE_CONFIG: Record<NotificationDto['type'], { icon: string; c: string; bg
   ai:       { icon: 'sparkles', c: 'var(--accent)',  bg: 'var(--accent-soft)' },
   task:     { icon: 'check',    c: 'var(--emerald)', bg: 'var(--emerald-soft)' },
   invite:   { icon: 'users',    c: 'var(--rose)',    bg: 'var(--rose-soft)' },
+  milestone: { icon: 'flag',    c: 'var(--amber)',   bg: 'var(--amber-soft)' },
   reaction: { icon: 'heart',    c: 'var(--rose)',    bg: 'var(--rose-soft)' },
 }
 
@@ -57,6 +58,7 @@ export function notificationHref(n: NotificationDto): string | null {
     case 'dm':
     case 'file':
     case 'reaction':
+    case 'milestone':
       return channelId ? `/chats/${channelId}` : null
     case 'task':
       return '/tasks'

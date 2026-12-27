@@ -14,6 +14,13 @@ function notification(data: NotificationDto['data']): NotificationDto {
   }
 }
 
+describe('マイルストーンの開始前通知の遷移先', () => {
+  test('マイルストーンのチャットへ遷移する', () => {
+    expect(notificationHref({ ...notification({ channelId: 'channel-1' }), type: 'milestone' }))
+      .toBe('/chats/channel-1')
+  })
+})
+
 describe('AI通知の遷移先', () => {
   test('チャンネルに紐づく場合は本人限定カードがあるチャットへ遷移する', () => {
     expect(notificationHref(notification({ channelId: 'channel-1', taskId: 'task-1' })))

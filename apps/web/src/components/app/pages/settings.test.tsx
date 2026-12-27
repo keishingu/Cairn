@@ -722,6 +722,35 @@ describe('外観の週の始まり', () => {
   })
 })
 
+describe('マイルストーンの開始前通知の設定', () => {
+  it('選んだタイミングをプロフィールへ保存する', async () => {
+    const user = userEvent.setup()
+    fetchWithAuth.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input === '/api/me' && !init) {
+        return { ok: true, json: async () => ({ id: 'user-1', displayName: '山田 太郎', milestoneReminderMinutes: 30 }) }
+      }
+      return { ok: true, json: async () => ({}) }
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <SettingsSectionContent section="account" />
+      </QueryClientProvider>,
+    )
+
+    const select = await screen.findByRole('combobox', { name: 'マイルストーンの開始前通知' })
+    await waitFor(() => expect(select).toHaveValue('30'))
+    await user.selectOptions(select, '1時間前')
+
+    await waitFor(() => {
+      expect(fetchWithAuth).toHaveBeenCalledWith('/api/me', expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ milestoneReminderMinutes: 60 }),
+      }))
+    })
+    await waitFor(() => expect(select).toHaveValue('60'))
+  })
+})
+
 describe('モバイル設定のセクション', () => {
   it('請求を公開せず、決済を含まないケルン画面だけを公開する', () => {
     const ids = getSettingsNavGroups(false, { isMobile: true }).flatMap((group) =>

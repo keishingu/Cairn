@@ -66,6 +66,7 @@ export const notificationTypeEnum = pgEnum('notification_type', [
   'invite',
   'reaction',
   'ai',
+  'milestone',
 ])
 
 export const contentReportReasonEnum = pgEnum('content_report_reason', [

@@ -46,6 +46,7 @@ const STUB_USER: CurrentUserDto = {
   accentId: 'emerald',
   locale: 'system',
   calendarWeekStart: 'sunday',
+  milestoneReminderMinutes: 30,
 }
 
 let seenClient: QueryClient | undefined

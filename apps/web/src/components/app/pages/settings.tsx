@@ -45,11 +45,13 @@ import {
   formatAppMonthDayTime,
   isAiChatModel,
   isCalendarWeekStart,
+  MILESTONE_REMINDER_MINUTES,
   type AccentId,
   type AiChatAccessLevel,
   type AiChatModel,
   type AiSearchRecencyWeight,
   type CalendarWeekStart,
+  type MilestoneReminderMinutes,
   type LocalePreference,
 } from '@cairn/shared'
 import { writeStoredCalendarWeekStart } from '@/lib/calendar-week-start'
@@ -350,6 +352,19 @@ const SettingsAccount = () => {
     },
   })
 
+  const milestoneReminderMutation = useMutation({
+    mutationFn: async (minutes: MilestoneReminderMinutes) => {
+      const res = await fetchWithAuth('/api/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ milestoneReminderMinutes: minutes }),
+      })
+      if (!res.ok) throw new Error(t('Could not update'))
+      return minutes
+    },
+    onSuccess: (minutes) => patchCurrentUserCache(queryClient, { milestoneReminderMinutes: minutes }),
+  })
+
   const deleteAccountMutation = useMutation({
     mutationFn: async () => {
       const res = await fetchWithAuth('/api/me/account', {
@@ -527,37 +542,63 @@ const SettingsAccount = () => {
 
       <LoginMethodsSettings />
 
-      {FEATURE_FLAGS.aiPmo && (
-        <section style={{ marginBottom: 24 }}>
-          <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Notifications')}</h2>
-          <div className="card" style={{ padding: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('AI PMO nudges')}</div>
-                <div
-                  style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}
-                >
-                  {t('Shows reminders only you can see in chat about due dates and stalled work')}
-                </div>
+      <section style={{ marginBottom: 24 }}>
+        <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Notifications')}</h2>
+        <div className="card" style={{ padding: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('Milestone start reminders')}</div>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}>
+                {t('For projects you have joined. Milestones without a start time are notified at 18:00 the day before.')}
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={user?.aiNudgesEnabled ?? true}
-                aria-label={t('AI PMO nudges')}
-                disabled={aiNudgesMutation.isPending}
-                onClick={() => aiNudgesMutation.mutate(!(user?.aiNudgesEnabled ?? true))}
-                style={{ border: 'none', background: 'transparent', padding: 0, flexShrink: 0 }}
-              >
-                <Toggle on={user?.aiNudgesEnabled ?? true} />
-              </button>
             </div>
-            {aiNudgesMutation.isError && (
-              <InlineError style={{ padding: '0 16px 10px' }}>{(aiNudgesMutation.error as Error).message}</InlineError>
-            )}
+            <select
+              className="form-control"
+              aria-label={t('Milestone start reminders')}
+              value={milestoneReminderMutation.isPending ? milestoneReminderMutation.variables : (user?.milestoneReminderMinutes ?? '')}
+              disabled={!user || milestoneReminderMutation.isPending}
+              onChange={(event) => milestoneReminderMutation.mutate(Number(event.target.value) as MilestoneReminderMinutes)}
+              style={{ flexShrink: 0, cursor: 'pointer' }}
+            >
+              {user?.milestoneReminderMinutes === undefined && <option value="">—</option>}
+              {MILESTONE_REMINDER_MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>{t(MILESTONE_REMINDER_LABELS[minutes])}</option>
+              ))}
+            </select>
           </div>
-        </section>
-      )}
+          {milestoneReminderMutation.isError && (
+            <InlineError style={{ padding: '0 16px 10px' }}>{milestoneReminderMutation.error.message}</InlineError>
+          )}
+          {FEATURE_FLAGS.aiPmo && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px', borderTop: '1px solid var(--divider)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('AI PMO nudges')}</div>
+                  <div
+                    style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}
+                  >
+                    {t('Shows reminders only you can see in chat about due dates and stalled work')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={user?.aiNudgesEnabled ?? true}
+                  aria-label={t('AI PMO nudges')}
+                  disabled={aiNudgesMutation.isPending}
+                  onClick={() => aiNudgesMutation.mutate(!(user?.aiNudgesEnabled ?? true))}
+                  style={{ border: 'none', background: 'transparent', padding: 0, flexShrink: 0 }}
+                >
+                  <Toggle on={user?.aiNudgesEnabled ?? true} />
+                </button>
+              </div>
+              {aiNudgesMutation.isError && (
+                <InlineError style={{ padding: '0 16px 10px' }}>{(aiNudgesMutation.error as Error).message}</InlineError>
+              )}
+            </>
+          )}
+        </div>
+      </section>
 
       <section style={{ marginBottom: 24 }}>
         <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Dangerous actions')}</h2>
@@ -672,6 +713,14 @@ const SettingsAccount = () => {
       </section>
     </div>
   )
+}
+
+const MILESTONE_REMINDER_LABELS: Record<MilestoneReminderMinutes, string> = {
+  0: 'Off',
+  10: '10 minutes before',
+  30: '30 minutes before',
+  60: '1 hour before',
+  1440: '1 day before',
 }
 
 const WEEK_START_OPTIONS: { value: CalendarWeekStart; label: string }[] = [

@@ -23,6 +23,7 @@ import {
   messageBookmarks,
   messageReactions,
   messages,
+  milestoneStartReminders,
   notifications,
   pinnedProjects,
   profiles,
@@ -356,6 +357,7 @@ async function anonymizeAndRevoke(
     await tx.delete(googleCalendarEvents).where(eq(googleCalendarEvents.userId, userId))
     await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId))
     await tx.delete(notifications).where(eq(notifications.userId, userId))
+    await tx.delete(milestoneStartReminders).where(eq(milestoneStartReminders.userId, userId))
     await tx.delete(channelReadStates).where(eq(channelReadStates.userId, userId))
     await tx.delete(messageBookmarks).where(eq(messageBookmarks.userId, userId))
     await tx.delete(messageReactions).where(eq(messageReactions.userId, userId))
@@ -405,6 +407,7 @@ async function anonymizeAndRevoke(
         accentId: 'emerald',
         locale: 'system',
         calendarWeekStart: 'sunday',
+        milestoneReminderMinutes: 0,
         updatedAt: now,
       })
       .where(eq(profiles.id, userId))

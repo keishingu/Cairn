@@ -7,6 +7,7 @@ import { AI_CHAT_MODELS, AI_CHAT_SYSTEM_PROMPT_MAX_LENGTH } from '../config/ai-c
 import { AI_SEARCH_RECENCY_WEIGHTS } from '../config/ai-search-recency'
 import { AI_CHAT_ACCESS_LEVELS } from '../config/ai-chat-access'
 import { CALENDAR_WEEK_STARTS } from '../config/calendar'
+import { isMilestoneReminderMinutes, type MilestoneReminderMinutes } from '../config/milestone-reminder'
 import { LOCALE_PREFERENCES } from '../config/locale'
 import { PROFILE_ATTRIBUTE_COLOR_IDS } from '../config/profile-attributes'
 
@@ -142,6 +143,7 @@ export const patchMeSchema = z.object({
   accentId: z.enum(ACCENT_IDS).optional(),
   locale: z.enum(LOCALE_PREFERENCES).optional(),
   calendarWeekStart: z.enum(CALENDAR_WEEK_STARTS).optional(),
+  milestoneReminderMinutes: z.custom<MilestoneReminderMinutes>(isMilestoneReminderMinutes).optional(),
 }).refine(
   data => Object.values(data).some(value => value !== undefined),
   { message: 'At least one field is required' },

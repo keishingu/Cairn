@@ -22,6 +22,7 @@ import {
   runStorageDeletionJob,
   scanAiNudgesPhaseTwo,
 } from '@/lib/inngest/functions'
+import { dispatchMilestoneReminders, onMilestoneReminderDue } from '@/lib/inngest/milestone-reminder-job'
 import { transcodeUploadedVideo } from '@/lib/inngest/video-transcode-job'
 import { pollsCardClose, pollsCardRender } from '@/first-party-apps/polls'
 
@@ -43,7 +44,9 @@ const fns = [
   indexProjectChunks,
   indexMemberChunks,
   indexExternalLink,
+  dispatchMilestoneReminders,
   onMessageCreated,
+  onMilestoneReminderDue,
   onTaskAssigned,
   pollsCardClose,
   pollsCardRender,
