@@ -20,7 +20,9 @@ const { mockGetAuthContext, mockRequireRole, mockDb } = vi.hoisted(() => {
   const mockDb = {
     insert: vi.fn(),
     select: vi.fn(),
+    transaction: vi.fn(),
   }
+  mockDb.transaction.mockImplementation((run: (tx: typeof mockDb) => unknown) => run(mockDb))
   return { mockGetAuthContext, mockRequireRole, mockDb }
 })
 
@@ -65,6 +67,8 @@ vi.mock('@cairn/db', () => ({
     name: 'ps.name',
     color: 'ps.color',
   },
+  projectTags: { projectId: 'pt.projectId', tagId: 'pt.tagId' },
+  tags: { id: 'tag.id', workspaceId: 'tag.workspaceId', name: 'tag.name', color: 'tag.color' },
   workspaceMembers: {
     workspaceId: 'wm.workspaceId',
     userId: 'wm.userId',
@@ -84,6 +88,7 @@ vi.mock('@cairn/db', () => ({
 vi.mock('drizzle-orm', () => ({
   eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
   and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
+  asc: vi.fn(),
   count: vi.fn(() => 'count'),
   inArray: vi.fn(() => 'inArray'),
   sql: vi.fn(() => 'sql'),
@@ -128,6 +133,51 @@ describe('POST /api/projects', () => {
     expect(res.status).toBe(201)
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ statusId }))
     expect(await res.json()).toMatchObject({ statusName: '進行中', statusColor: '#123456' })
+  })
+
+  const TAG_A = '00000000-0000-4000-8000-0000000000a1'
+  const TAG_B = '00000000-0000-4000-8000-0000000000a2'
+  const postWithTags = async () => {
+    const { POST } = await import('./route')
+    return POST(new Request('http://localhost/api/projects', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '湯川', tagIds: [TAG_A, TAG_B] }),
+    }))
+  }
+
+  it('選んだ複数のタグを保存して返す', async () => {
+    const rows = [{ id: TAG_A, name: 'アイス', color: 'blue' }, { id: TAG_B, name: 'フリー', color: 'amber' }]
+    mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) })
+    mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ for: async () => rows }) }) })
+    const tagValues = vi.fn().mockResolvedValue(undefined)
+    mockDb.insert
+      .mockReturnValueOnce({ values: () => ({ returning: async () => [{ id: PROJECT_ID, title: '湯川' }] }) })
+      .mockReturnValueOnce({ values: vi.fn().mockResolvedValue(undefined) })
+      .mockReturnValueOnce({ values: tagValues })
+    const res = await postWithTags()
+    expect(res.status).toBe(201)
+    expect(tagValues).toHaveBeenCalledWith([
+      { projectId: PROJECT_ID, tagId: TAG_A },
+      { projectId: PROJECT_ID, tagId: TAG_B },
+    ])
+    expect(await res.json()).toMatchObject({ tags: rows })
+  })
+
+  it('確認の後にタグが削除されていたら、プロジェクトを作らず 422 を返す', async () => {
+    const rows = [{ id: TAG_A, name: 'アイス', color: 'blue' }, { id: TAG_B, name: 'フリー', color: 'amber' }]
+    mockDb.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ for: async () => [rows[0]] }) }) })
+    const res = await postWithTags()
+    expect(res.status).toBe(422)
+    expect(mockDb.insert).not.toHaveBeenCalled()
+  })
+
+  it('ワークスペースに無いタグが混ざっていたらプロジェクトを作らない', async () => {
+    mockDb.select.mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => [{ id: TAG_A, name: 'アイス', color: 'blue' }] }) }) })
+    const res = await postWithTags()
+    expect(res.status).toBe(422)
+    expect(mockDb.insert).not.toHaveBeenCalled()
   })
 
   it('作成者を project_members に自動追加しない', async () => {

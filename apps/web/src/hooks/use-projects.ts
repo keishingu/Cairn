@@ -5,6 +5,7 @@ import type { ProjectDto } from '@/app/api/projects/route'
 export const projectQueryKeys = {
   all: ['projects'] as const,
   statuses: ['statuses'] as const,
+  tags: ['project-tags'] as const,
 }
 
 export function useProjects() {

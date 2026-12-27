@@ -27,6 +27,7 @@ export * from './config/ai-chat-access'
 export * from './config/calendar'
 export * from './i18n/translate'
 export * from './config/profile-attributes'
+export * from './config/project-tags'
 export * from './config/video-attachment'
 export * from './config/gallery-image'
 

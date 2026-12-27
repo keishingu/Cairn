@@ -59,7 +59,7 @@ workspaceMemberProfileAttributes // workspace_member_id / profile_attribute_id
 
 既存の以下の概念は流用しない。
 
-- `tags`: プロジェクト分類用。人物情報と混在させない。
+- `tags`: プロジェクト分類用（設定の「プロジェクトタグ」で管理し、`project_tags` で複数割り当てる）。人物情報と混在させない。色のパレットと設定画面の部品（`label-settings.tsx`）だけを共有する。
 - `member_experiences`: スキル・経験用で、現状はユーザー全体スコープ。短い表示属性とは責務が異なる。
 
 ### 3.2 入力制約
