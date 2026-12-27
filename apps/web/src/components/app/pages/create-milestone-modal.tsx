@@ -19,6 +19,9 @@ import { MobileFormSheet } from '../mobile/form-sheet'
 import { DateRangePicker } from '../mobile/date-range-sheet'
 import { useCreateProjectMilestone, useProjectMilestones } from '@/hooks/use-project-milestones'
 import { useT } from '@/components/locale-provider'
+import { useProjectLabel } from '@/lib/use-workspace-settings'
+import { CreateKindSwitch, type CreateDraft } from './create-kind-switch'
+import { ProjectPicker, type PickableProject } from './project-picker'
 import type { MilestoneDto } from '@/app/api/projects/[id]/milestones/route'
 
 interface CreateMilestoneModalProps {
@@ -28,6 +31,17 @@ interface CreateMilestoneModalProps {
   onCreated: (milestone: MilestoneDto) => void
   /** モバイルのカレンダーを最初に開く月（プロジェクトの開始日）。未指定なら今月 */
   defaultMonth?: string | null
+}
+
+interface CreateMilestoneOnDateModalProps {
+  projects: PickableProject[]
+  projectsLoading: boolean
+  projectsError: boolean
+  initialDraft: CreateDraft
+  /** 渡すと、プロジェクト作成への切り替えを出す */
+  onSwitchToProject?: ((draft: CreateDraft) => void) | undefined
+  onClose: () => void
+  onCreated: (milestone: MilestoneDto) => void
 }
 
 interface EditMilestoneModalProps {
@@ -50,6 +64,10 @@ interface MilestoneFormValues {
 interface MilestoneFormModalProps {
   projectTitle: string
   initialMilestone?: MilestoneDto
+  initialDraft?: CreateDraft
+  /** 作成先のプロジェクトをフォーム内で選ぶ場合の選択欄。未選択なら送信しない */
+  projectField?: { label: string; selected: boolean; render: (props: { id: string; date: string; invalid: boolean }) => React.ReactNode }
+  onSwitchToProject?: ((draft: CreateDraft) => void) | undefined
   pending: boolean
   onClose: () => void
   onSubmit: (values: MilestoneFormValues, onError: (message: string) => void) => void
@@ -73,19 +91,20 @@ const modalCardStyle: React.CSSProperties = {
   overflow: 'hidden',
 }
 
-function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, onSubmit, defaultMonth = null, onReload, reloadError, backgroundError, reloading = false }: MilestoneFormModalProps) {
+function MilestoneFormModal({ projectTitle, initialMilestone, initialDraft, projectField, onSwitchToProject, pending, onClose, onSubmit, defaultMonth = null, onReload, reloadError, backgroundError, reloading = false }: MilestoneFormModalProps) {
   const t = useT()
   const { isMobile } = useAppShell()
   const editing = initialMilestone != null
   const initialVersion = React.useRef(initialMilestone?.updatedAt)
   const [conflict, setConflict] = React.useState(false)
-  const [title, setTitle] = React.useState(initialMilestone?.title ?? '')
-  const [description, setDescription] = React.useState(initialMilestone?.description ?? '')
-  const [startDate, setStartDate] = React.useState(initialMilestone?.startDate ?? '')
-  const [endDate, setEndDate] = React.useState(initialMilestone?.endDate ?? '')
+  const [title, setTitle] = React.useState(initialMilestone?.title ?? initialDraft?.title ?? '')
+  const [description, setDescription] = React.useState(initialMilestone?.description ?? initialDraft?.description ?? '')
+  const [startDate, setStartDate] = React.useState(initialMilestone?.startDate ?? initialDraft?.startDate ?? '')
+  const [endDate, setEndDate] = React.useState(initialMilestone?.endDate ?? initialDraft?.endDate ?? '')
   const [startTime, setStartTime] = React.useState(initialMilestone?.startTime?.slice(0, 5) ?? '')
   const [endTime, setEndTime] = React.useState(initialMilestone?.endTime?.slice(0, 5) ?? '')
   const [titleError, setTitleError] = React.useState('')
+  const [projectMissing, setProjectMissing] = React.useState(false)
   const [endDateError, setEndDateError] = React.useState('')
   const titleRef = React.useRef<HTMLInputElement>(null)
 
@@ -102,6 +121,9 @@ function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, 
     if (reloading || pending) return
 
     let invalid = false
+    const missingProject = projectField != null && !projectField.selected
+    setProjectMissing(missingProject)
+    if (missingProject) invalid = true
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
       setTitleError(t('Enter a milestone name'))
@@ -140,6 +162,14 @@ function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, 
 
   const heading = editing ? t('Edit milestone') : t('Create milestone')
 
+  const kindSwitch = onSwitchToProject && (
+    <CreateKindSwitch value="milestone" disabled={pending} onChange={() => onSwitchToProject({ title, description, startDate, endDate })}/>
+  )
+  const projectLabel = projectField?.label
+  const showProjectError = projectMissing && projectField != null && !projectField.selected
+  const projectError = showProjectError && projectField ? t('Choose the {label} for this milestone', { label: projectField.label }) : ''
+  const projectPicker = projectField?.render({ id: 'milestone-project', date: startDate, invalid: showProjectError })
+
   // モバイルはプロジェクト作成・タスク作成と同じボトムシートで、日程はカレンダーから選ぶ
   if (isMobile) {
     return (
@@ -157,6 +187,16 @@ function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, 
         {conflictMessage}
         {backgroundErrorMessage}
         <fieldset disabled={reloading} style={{ display: 'flex', flexDirection: 'column', gap: 18, margin: 0, padding: 0, border: 0, minWidth: 0 }}>
+        {kindSwitch}
+        {projectPicker && (
+          <div>
+            <label htmlFor="milestone-project" style={sheetFieldLabelStyle}>
+              {projectLabel} <span style={{ color: 'var(--red)' }}>*</span>
+            </label>
+            {projectPicker}
+            {projectError && <div role="alert" style={{ marginTop: 5, fontSize: 'var(--fs-sm)', color: 'var(--red-text)' }}>{projectError}</div>}
+          </div>
+        )}
         <div>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
             <label htmlFor="milestone-title" style={sheetFieldLabelStyle}>
@@ -233,6 +273,17 @@ function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, 
         {conflictMessage}
         {backgroundErrorMessage}
         <fieldset disabled={reloading} style={{ margin: 0, border: 0, minWidth: 0, padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto' }}>
+          {kindSwitch}
+          {projectPicker && (
+            // 候補のボタンを label で包むと、余白のクリックが候補の選択になるため Field は使わない
+            <div>
+              <label htmlFor="milestone-project" style={{ display: 'block', marginBottom: 6, fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-2)' }}>
+                {projectLabel}<span style={{ color: 'var(--red)', marginLeft: 4 }}>*</span>
+              </label>
+              {projectPicker}
+              {projectError && <div role="alert" style={{ marginTop: 5, fontSize: 'var(--fs-sm)', color: 'var(--red-text)' }}>{projectError}</div>}
+            </div>
+          )}
           <Field label={t('Milestone name')} required error={titleError} hint={`${title.length}/100`} htmlFor="milestone-title">
             <input
               id="milestone-title"
@@ -330,33 +381,76 @@ function MilestoneFormModal({ projectTitle, initialMilestone, pending, onClose, 
   )
 }
 
-export function CreateMilestoneModal({ projectId, projectTitle, onClose, onCreated, defaultMonth = null }: CreateMilestoneModalProps) {
+/** 作成フォームの送信。どの入口から開いても同じ形で作成する */
+function useSubmitNewMilestone(projectId: string, onCreated: (milestone: MilestoneDto) => void, onClose: () => void) {
   const t = useT()
   const createMilestone = useCreateProjectMilestone(projectId)
+  const submit: MilestoneFormModalProps['onSubmit'] = (values, onError) => createMilestone.mutate(
+    {
+      title: values.title,
+      ...(values.description ? { description: values.description } : {}),
+      ...(values.startDate ? { startDate: values.startDate } : {}),
+      ...(values.endDate ? { endDate: values.endDate } : {}),
+      ...(values.startTime ? { startTime: values.startTime } : {}),
+      ...(values.endTime ? { endTime: values.endTime } : {}),
+    },
+    {
+      onSuccess: milestone => {
+        onCreated(milestone)
+        onClose()
+      },
+      onError: error => onError(error.message === MILESTONE_PERIOD_ERROR ? t('End date and time must be on or after the start') : error.message),
+    },
+  )
+  return { submit, pending: createMilestone.isPending }
+}
+
+export function CreateMilestoneModal({ projectId, projectTitle, onClose, onCreated, defaultMonth = null }: CreateMilestoneModalProps) {
+  const { submit, pending } = useSubmitNewMilestone(projectId, onCreated, onClose)
 
   return (
     <MilestoneFormModal
       projectTitle={projectTitle}
       defaultMonth={defaultMonth}
-      pending={createMilestone.isPending}
+      pending={pending}
       onClose={onClose}
-      onSubmit={(values, onError) => createMilestone.mutate(
-        {
-          title: values.title,
-          ...(values.description ? { description: values.description } : {}),
-          ...(values.startDate ? { startDate: values.startDate } : {}),
-          ...(values.endDate ? { endDate: values.endDate } : {}),
-          ...(values.startTime ? { startTime: values.startTime } : {}),
-          ...(values.endTime ? { endTime: values.endTime } : {}),
-        },
-        {
-          onSuccess: milestone => {
-            onCreated(milestone)
-            onClose()
-          },
-          onError: error => onError(error.message === MILESTONE_PERIOD_ERROR ? t('End date and time must be on or after the start') : error.message),
-        },
-      )}
+      onSubmit={submit}
+    />
+  )
+}
+
+/** カレンダーの日付から作成する。プロジェクトが決まっていないため、フォーム内で必ず選ばせる */
+export function CreateMilestoneOnDateModal({ projects, projectsLoading, projectsError, initialDraft, onSwitchToProject, onClose, onCreated }: CreateMilestoneOnDateModalProps) {
+  const [project, setProject] = React.useState<PickableProject | null>(null)
+  const projectLabel = useProjectLabel()
+  const { submit, pending } = useSubmitNewMilestone(project?.id ?? '', onCreated, onClose)
+
+  return (
+    <MilestoneFormModal
+      projectTitle={project?.title ?? ''}
+      initialDraft={initialDraft}
+      defaultMonth={initialDraft.startDate || null}
+      projectField={{
+        label: projectLabel,
+        selected: project !== null,
+        render: ({ id, date, invalid }) => (
+          <ProjectPicker
+            id={id}
+            projects={projects}
+            date={date}
+            value={project}
+            onChange={setProject}
+            isLoading={projectsLoading}
+            isError={projectsError}
+            invalid={invalid}
+            disabled={pending}
+          />
+        ),
+      }}
+      onSwitchToProject={onSwitchToProject}
+      pending={pending}
+      onClose={onClose}
+      onSubmit={submit}
     />
   )
 }
