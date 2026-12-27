@@ -42,6 +42,8 @@ const { routerPush, fetchWithAuthMock, toastSuccess, toastError, markChannelRead
   sendMessage: vi.fn(),
   chatThreadState: {
     initialMessageId: null as string | null,
+    firstUnreadMessageId: null as string | null,
+    initialMessageFetching: false,
     historyMessages: undefined as Array<Record<string, unknown>> | undefined,
     historyIsError: false,
     emptyChannel: false,
@@ -67,7 +69,7 @@ vi.mock('@/lib/chat/client', () => ({
   chatQueryKeys: { messages: (channelId: string | null) => ['messages', channelId] },
   ChannelMessagesError: class ChannelMessagesError extends Error {},
   formatChatMessageTime: () => '12:34',
-  useChannelInitialMessage: () => ({ data: { messageId: chatThreadState.initialMessageId }, isFetched: true, isFetching: false, isError: false }),
+  useChannelInitialMessage: () => ({ data: { messageId: chatThreadState.initialMessageId, firstUnreadMessageId: chatThreadState.firstUnreadMessageId }, isFetched: true, isFetching: chatThreadState.initialMessageFetching, isError: false, isLoadingError: false }),
   useChannelMessageHistory: () => ({ data: chatThreadState.historyMessages, isFetched: true, isLoading: false, isError: chatThreadState.historyIsError }),
   useChannelMembers: () => ({ data: [] }),
   useChannelMessages: () => ({
@@ -1082,6 +1084,8 @@ describe('ChatThreadの初期既読', () => {
     markChannelRead.mockReset()
     bookmarkMessage.mockReset()
     chatThreadState.initialMessageId = null
+    chatThreadState.firstUnreadMessageId = null
+    chatThreadState.initialMessageFetching = false
     chatThreadState.historyMessages = undefined
     chatThreadState.historyIsError = false
     chatThreadState.emptyChannel = false
@@ -1147,6 +1151,45 @@ describe('ChatThreadの初期既読', () => {
 
     expect(markChannelRead).toHaveBeenCalledTimes(1)
     expect(markChannelRead).toHaveBeenCalledWith('channel-1')
+  })
+
+  it.each([true, false])('最初の未読の直前に線を出し、既読後に位置を取り直しても残す（未読位置から開く: %s）', initialUnreadPosition => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    chatThreadState.initialMessageId = 'message-1'
+    chatThreadState.firstUnreadMessageId = 'message-1'
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = () => (
+      <QueryClientProvider client={queryClient}>
+        <ChatThread channelId="channel-1" initialUnreadPosition={initialUnreadPosition} isMobile />
+      </QueryClientProvider>
+    )
+    const view = render(ui())
+
+    const divider = screen.getByRole('separator', { name: 'ここから未読' })
+    expect(divider.nextElementSibling).toHaveAttribute('data-message-id', 'message-1')
+    expect(markChannelRead).toHaveBeenCalledTimes(1)
+
+    chatThreadState.initialMessageId = null
+    chatThreadState.firstUnreadMessageId = null
+    view.rerender(ui())
+    expect(screen.getByRole('separator', { name: 'ここから未読' })).toBeInTheDocument()
+  })
+
+  it('未読位置を取得し終えるまでは、最新から開く場合も既読にしない', () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    chatThreadState.initialMessageFetching = true
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = () => (
+      <QueryClientProvider client={queryClient}>
+        <ChatThread channelId="channel-1" isMobile />
+      </QueryClientProvider>
+    )
+    const view = render(ui())
+    expect(markChannelRead).not.toHaveBeenCalled()
+
+    chatThreadState.initialMessageFetching = false
+    view.rerender(ui())
+    expect(markChannelRead).toHaveBeenCalledTimes(1)
   })
 
   it('履歴表示中に更新操作をしたら最新100件の表示へ戻す', async () => {

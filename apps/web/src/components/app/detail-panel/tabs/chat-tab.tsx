@@ -96,6 +96,7 @@ export const ChatTab = ({ project, isMobile }: { project: ProjectDto; isMobile?:
         <button style={{ border: 'none', background: 'transparent', color: 'var(--text-3)', cursor: 'pointer', padding: 4 }}><Icon name="more" size={14}/></button>
       </div>
       <ChatThread
+        key={activeChannel.channelId}
         channelId={activeChannel.channelId}
         channelName={activeChannel.milestoneId ? activeChannel.channelName : activeChannel.projectTitle}
         compact={true}

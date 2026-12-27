@@ -49,6 +49,7 @@ import {
   useEnsureMessageLoaded,
   useLoadOlderChannelMessages,
   useMarkChannelRead,
+  type ChannelReadPosition,
   useRefreshChannelMessage,
   useSendChannelMessage,
   useToggleBookmark,
@@ -1605,6 +1606,17 @@ function useMessageTimelineScroll({
   return { scrollRef, handleMessageScroll, showScrollToLatest: !isAtLatest, scrollToLatest }
 }
 
+const UnreadDivider = () => {
+  const t = useT()
+  return (
+    <div data-unread-divider role="separator" aria-label={t('Unread from here')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', color: 'var(--accent-text)', fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
+      <span style={{ flex: 1, height: 1, background: 'var(--accent)' }} />
+      {t('Unread from here')}
+      <span style={{ flex: 1, height: 1, background: 'var(--accent)' }} />
+    </div>
+  )
+}
+
 // ─── ChatThread ───────────────────────────────────────────────────
 
 export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, isMobile, targetMessage, initialUnreadPosition = false, onMoveToThread, moveSelection, onMessageNotInChannel, onOpenMember }: {
@@ -1652,6 +1664,8 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   const [jumpMessageId, setJumpMessageId] = React.useState<string | null>(null)
   const [showLatestMessages, setShowLatestMessages] = React.useState(false)
   const [initialPositioned, setInitialPositioned] = React.useState(false)
+  // 開くとすぐ既読になり、取り直すと未読なしになるため、開いた時点の既読位置を表示中は固定する
+  const [openedReadPosition, setOpenedReadPosition] = React.useState<ChannelReadPosition | null>(null)
   const pendingDraftRef = React.useRef('')
   const queryClient = useQueryClient()
   const { mutateAsync: blockChatUser } = useBlockChatUser()
@@ -1728,14 +1742,15 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   // 表示中のチャットだけ channel トピックを購読する（画面外のチャンネルは user トピックで届く）
   useRealtimeChannel(channelId)
   const latestMessagesQuery = useChannelMessages(channelId)
-  const initialMessageQuery = useChannelInitialMessage(initialUnreadPosition ? channelId : null)
+  const initialMessageQuery = useChannelInitialMessage(channelId)
+  const readPosition = openedReadPosition ?? initialMessageQuery.data
   const latestMessages = latestMessagesQuery.data ?? EMPTY_MESSAGES
-  const initialPositionReady = !initialUnreadPosition
-    || !!targetMessage
+  // 既読位置の取得より先に既読化すると「ここから未読」の線を出せないため、未読位置から開かない場合も待つ
+  const initialPositionReady = !!openedReadPosition
     || (initialMessageQuery.isFetched && !initialMessageQuery.isFetching)
   const requestedMessageId = !initialUnreadPosition || showLatestMessages
     ? null
-    : jumpMessageId ?? targetMessage?.id ?? initialMessageQuery.data?.messageId ?? null
+    : jumpMessageId ?? targetMessage?.id ?? readPosition?.messageId ?? null
   const needsHistory = !!requestedMessageId
     && latestMessagesQuery.isSuccess
     && !latestMessages.some(message => message.id === requestedMessageId)
@@ -1754,7 +1769,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     || !initialPositionReady
     || (isHistoryView && historyMessagesQuery.isLoading)
   const isError = latestMessagesQuery.isError
-    || (initialUnreadPosition && !targetMessage && initialMessageQuery.isError)
+    || (initialUnreadPosition && !targetMessage && !openedReadPosition && initialMessageQuery.isError)
     || historyMessagesQuery.isError
   const messagesError = latestMessagesQuery.error
   const { data: nudges = EMPTY_LIST, isError: nudgesError } = useAiNudges(channelId)
@@ -1867,7 +1882,9 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     if (requestedMessageId) {
       const target = el.querySelector<HTMLElement>(`[data-message-id="${requestedMessageId}"]`)
       if (target) {
-        target.scrollIntoView({ block: 'start' })
+        const divider = target.previousElementSibling
+        const start = divider?.hasAttribute('data-unread-divider') ? divider : target
+        start.scrollIntoView({ block: 'start' })
       } else if (isHistoryView) {
         return
       } else {
@@ -1879,6 +1896,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     }
 
     setInitialPositioned(true)
+    setOpenedReadPosition(initialMessageQuery.data ?? { messageId: null, firstUnreadMessageId: null })
     const latestMessageId = latestMessages[latestMessages.length - 1]?.id
     if (!latestMessageId || latestMessageId.startsWith('optimistic-')) return
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -1890,6 +1908,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   }, [
     channelId,
     initialPositioned,
+    initialMessageQuery.data,
     isError,
     isHistoryView,
     isLoading,
@@ -2151,6 +2170,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     setJumpMessageId(null)
     setShowLatestMessages(false)
     setInitialPositioned(false)
+    setOpenedReadPosition(null)
     lastReadMessageIdRef.current = null
     pendingInitialReadRef.current = false
   }, [channelId])
@@ -2590,8 +2610,9 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
               onComplete={() => void handleCompleteNudgeTask(item.nudge)}
             />
           ) : (
+            <React.Fragment key={item.message.id}>
+            {item.message.id === readPosition?.firstUnreadMessageId && <UnreadDivider />}
             <ChatMessage
-              key={item.message.id}
               messageId={item.message.id}
               messageType={item.message.messageType}
               senderId={item.message.senderId}
@@ -2644,8 +2665,14 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
               {...(isMobile ? { isMobile: true } : {})}
               {...(readOnly ? { readOnly: true } : {})}
             />
+            </React.Fragment>
           ))}
           </>
+        )}
+        {!isLoading && !isError && initialMessageQuery.isLoadingError && (
+          <div role="alert" style={{ margin: '8px 16px', color: 'var(--red-text)', fontSize: 'var(--fs-sm)' }}>
+            {t('Could not load the unread position.')}
+          </div>
         )}
         {(nudgesError || nudgeActionError) && (
           <div role="alert" style={{ margin: '8px 16px', color: 'var(--red-text)', fontSize: 'var(--fs-sm)' }}>

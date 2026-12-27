@@ -68,17 +68,20 @@ describe('GET /api/channels/[channelId]/read', () => {
     const { GET } = await import('./route')
     const response = await GET(new Request('http://localhost/'), context)
 
-    await expect(response.json()).resolves.toEqual({ messageId: null })
+    await expect(response.json()).resolves.toEqual({ messageId: null, firstUnreadMessageId: null })
     expect(mockSelect).toHaveBeenCalledTimes(1)
   })
 
-  it('未読があれば自分の投稿も含む既読境界直後のメッセージを返す', async () => {
+  it('未読があれば自分の投稿も含む既読境界直後のメッセージと、他人の最初の未読を返す', async () => {
     mockSelectResults([{ id: 'unread-message' }], [{ id: 'first-after-read' }])
 
     const { GET } = await import('./route')
     const response = await GET(new Request('http://localhost/'), context)
 
-    await expect(response.json()).resolves.toEqual({ messageId: 'first-after-read' })
+    await expect(response.json()).resolves.toEqual({
+      messageId: 'first-after-read',
+      firstUnreadMessageId: 'unread-message',
+    })
     expect(mockNe).toHaveBeenCalledWith('messages.senderId', 'user-1')
   })
 
