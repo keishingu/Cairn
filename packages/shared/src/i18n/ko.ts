@@ -364,6 +364,8 @@ export const KO_MESSAGES: Record<string, string> = {
   'Could not load roles': '역할을 불러오지 못했습니다',
   'Could not load projects. Please reload.': '프로젝트를 불러오지 못했습니다. 다시 로드해 주세요.',
   'Could not load roles. Please reload.': '역할을 불러오지 못했습니다. 다시 로드해 주세요.',
+  'A tag with this name already exists': '같은 이름의 태그가 이미 있습니다',
+  'Could not load tags': '태그를 불러오지 못했습니다',
   'Could not load saved filters': '저장한 필터를 불러오지 못했습니다',
   'Could not load storage usage': '스토리지 사용량을 불러오지 못했습니다',
   'Could not load the attribute list': '속성 목록을 불러오지 못했습니다',

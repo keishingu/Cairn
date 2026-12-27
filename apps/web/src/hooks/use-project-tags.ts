@@ -3,16 +3,19 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { ProfileAttributeColor, ProjectTagDto } from '@cairn/shared'
+import { useT } from '@/components/locale-provider'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import { projectQueryKeys } from './use-projects'
 
 const API = '/api/projects/tags'
 
-async function request(url: string, init: RequestInit | undefined, fallback: string) {
+type Translate = ReturnType<typeof useT>
+
+// API のエラー文は日本語固定なので、そのまま出さずに表示言語の文言へ置き換える
+async function request(t: Translate, url: string, init: RequestInit | undefined, fallback: string) {
   const response = await (init ? fetchWithAuth(url, init) : fetchWithAuth(url))
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(body?.error ?? fallback)
+    throw new Error(t(response.status === 409 ? 'A tag with this name already exists' : fallback))
   }
   return response
 }
@@ -30,40 +33,44 @@ function invalidateTags(queryClient: QueryClient) {
 }
 
 export function useProjectTags() {
+  const t = useT()
   return useQuery<ProjectTagDto[]>({
     queryKey: projectQueryKeys.tags,
     queryFn: async () => {
-      const response = await request(API, undefined, 'タグを取得できませんでした')
+      const response = await request(t, API, undefined, 'Could not load tags')
       return response.json() as Promise<ProjectTagDto[]>
     },
   })
 }
 
 export function useCreateProjectTag() {
+  const t = useT()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: { name: string; color: ProfileAttributeColor }) => {
-      await request(API, jsonInit('POST', input), 'タグを追加できませんでした')
+      await request(t, API, jsonInit('POST', input), 'Could not add')
     },
     onSuccess: () => invalidateTags(queryClient),
   })
 }
 
 export function useUpdateProjectTag(tagId: string) {
+  const t = useT()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (input: { name: string; color: ProfileAttributeColor }) => {
-      await request(`${API}/${tagId}`, jsonInit('PATCH', input), 'タグを更新できませんでした')
+      await request(t, `${API}/${tagId}`, jsonInit('PATCH', input), 'Could not update')
     },
     onSuccess: () => invalidateTags(queryClient),
   })
 }
 
 export function useDeleteProjectTag(tagId: string) {
+  const t = useT()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async () => {
-      await request(`${API}/${tagId}`, { method: 'DELETE' }, 'タグを削除できませんでした')
+      await request(t, `${API}/${tagId}`, { method: 'DELETE' }, 'Could not delete')
     },
     onSuccess: () => invalidateTags(queryClient),
   })

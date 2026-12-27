@@ -25,7 +25,7 @@ function renderTags(onSave: (ids: string[]) => Promise<unknown>, tags: unknown[]
 
 describe('概要タブのタグ', () => {
   const onSave = vi.fn()
-  beforeEach(() => onSave.mockReset())
+  beforeEach(() => { onSave.mockReset() })
 
   it('付いているタグを残したまま、2つ目のタグを足して保存する', async () => {
     onSave.mockResolvedValue(undefined)
