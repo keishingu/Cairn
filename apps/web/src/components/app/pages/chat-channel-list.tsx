@@ -54,10 +54,12 @@ export const ChatSidebarSection = ({ title, children, onAdd, sortMenu }: { title
 // アーカイブ済みのプロジェクト・チャンネルなど、通常は隠しておきたいセクション。
 // nested は親の行の下に置く小さい見出し（完了済みマイルストーン・アーカイブ済みスレッド）。
 // 既定で折りたたみ、開閉状態は localStorage に保存する。開いている会話を含むときは展開して見失わせない。
-const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS.chat_archived_collapsed, defaultCollapsed = true, containsActiveChannel = false, nested = false, accessibleTitle, isMobile = false, children }: {
+const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS.chat_archived_collapsed, defaultCollapsed = true, containsActiveChannel = false, nested = false, accessibleTitle, unreadBadgeCount = 0, isMobile = false, children }: {
   title: string
   /** 見出しだけではどの親のものか分からないときの読み上げ名 */
   accessibleTitle?: string
+  /** 中の会話の件数バッジの合計。畳んでいる間だけ見出しに出し、開いたら各行のバッジに任せる */
+  unreadBadgeCount?: number
   nested?: boolean
   isMobile?: boolean
   count: number
@@ -66,6 +68,7 @@ const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS
   containsActiveChannel?: boolean
   children: React.ReactNode
 }) => {
+  const t = useT()
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed)
 
   React.useEffect(() => {
@@ -83,12 +86,14 @@ const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS
     return next
   })
 
+  const hiddenUnreadCount = collapsed ? unreadBadgeCount : 0
+
   return (
     <div style={{ marginBottom: nested ? 0 : 10 }}>
       <button
         onClick={toggle}
         aria-expanded={!collapsed}
-        aria-label={accessibleTitle ? `${accessibleTitle} ${count}` : undefined}
+        aria-label={accessibleTitle ? `${accessibleTitle} ${count}${hiddenUnreadCount > 0 ? ` ${t('{count} unread', { count: hiddenUnreadCount })}` : ''}` : undefined}
         className={nested ? 'hover-bg-card' : 'section-label'}
         style={{
           width: '100%', display: 'flex', alignItems: 'center',
@@ -106,6 +111,7 @@ const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS
         <Icon name="chevRight" size={12} color="currentColor" style={{ transform: collapsed ? 'rotate(0deg)' : 'rotate(90deg)', transition: 'transform .12s' }}/>
         <span>{title}</span>
         <span style={{ color: 'var(--text-4)', fontWeight: 600, ...(nested ? { marginLeft: isMobile ? -14 : -3 } : {}) }}>{count}</span>
+        <UnreadBadge count={hiddenUnreadCount} size={isMobile ? 'md' : 'sm'} style={{ marginLeft: 'auto' }}/>
       </button>
       {!collapsed && <div>{children}</div>}
     </div>
@@ -544,6 +550,7 @@ const ProjectChannelGroup = ({ general, activeMilestones, completedMilestones, c
           title={t('Completed')}
           accessibleTitle={t('Completed milestones in {name}', { name: general.projectTitle })}
           count={completedMilestones.length}
+          unreadBadgeCount={completedMilestones.reduce((sum, channel) => sum + chatUnreadDisplay(channel).badgeCount, 0)}
           storageKey={chatCompletedMilestonesCollapsedKey(general.projectId)}
           containsActiveChannel={completedMilestones.some(channel => channel.channelId === channelId)}
           isMobile={isMobile}

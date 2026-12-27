@@ -698,6 +698,10 @@ export default function ChatsScreen() {
                 title={t('Completed')}
                 accessibleTitle={t('Completed milestones in {name}', { name: item.channel.projectTitle })}
                 count={item.completedMilestones.length}
+                unreadBadgeCount={item.completedMilestones.reduce(
+                  (sum, milestone) => sum + chatUnreadDisplay(milestone).badgeCount,
+                  0,
+                )}
                 expanded={expandedCompletedProjects.has(item.channel.projectId)}
                 onPress={() => toggleCompletedMilestones(item.channel.projectId)}
                 palette={palette}
@@ -1440,6 +1444,7 @@ function NestedCollapsibleHeading({
   title,
   accessibleTitle,
   count,
+  unreadBadgeCount = 0,
   expanded,
   onPress,
   palette,
@@ -1447,14 +1452,18 @@ function NestedCollapsibleHeading({
   title: string
   accessibleTitle: string
   count: number
+  /** 中の会話の件数バッジの合計。畳んでいる間だけ見出しに出し、開いたら各行のバッジに任せる */
+  unreadBadgeCount?: number
   expanded: boolean
   onPress: () => void
   palette: ThemePalette
 }) {
+  const t = useT()
+  const hiddenUnreadCount = expanded ? 0 : unreadBadgeCount
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${accessibleTitle} ${count}`}
+      accessibilityLabel={`${accessibleTitle} ${count}${hiddenUnreadCount > 0 ? ` ${t('{count} unread', { count: hiddenUnreadCount })}` : ''}`}
       accessibilityState={{ expanded }}
       onPress={onPress}
       style={[styles.nestedHeading, { borderBottomColor: palette.divider }]}
@@ -1463,7 +1472,8 @@ function NestedCollapsibleHeading({
         <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={14} color={palette.text4} />
       </View>
       <Text style={[styles.nestedHeadingText, { color: palette.text3 }]}>{title}</Text>
-      <Text style={[styles.nestedHeadingText, { color: palette.text4 }]}>{count}</Text>
+      <Text style={[styles.nestedHeadingText, styles.rowLabel, { color: palette.text4 }]}>{count}</Text>
+      {hiddenUnreadCount > 0 && <UnreadBadge count={hiddenUnreadCount} palette={palette} />}
     </Pressable>
   )
 }

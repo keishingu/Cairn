@@ -1509,6 +1509,7 @@ export const KO_MESSAGES: Record<string, string> = {
   'Could not load the app form.': '앱 양식을 불러오지 못했습니다.',
   'Multiple choice': '복수 선택',
   'Single choice': '단일 선택',
+  '{count} unread': '읽지 않음 {count}개',
   '{count} voted': '{count}명 투표',
   'Poll closed': '마감됨',
   Vote: '투표',

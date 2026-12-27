@@ -300,6 +300,31 @@ describe('ChannelList', () => {
     expect(screen.getByText('完了B')).toBeInTheDocument()
   })
 
+  it('完了済みマイルストーンのメンション件数を、畳んでいる間だけ「完了済み」の行に合計して出す', () => {
+    render(
+      <ChannelList
+        channelId={null}
+        onSelectChannel={vi.fn()}
+        projectChannels={[
+          projectChannel({}),
+          projectChannel({ channelId: 'completed-a', channelName: '完了A', milestoneId: 'milestone-a', milestoneCompleted: true, unreadCount: 5, unreadMentionCount: 2 }),
+          projectChannel({ channelId: 'completed-b', channelName: '完了B', milestoneId: 'milestone-b', milestoneCompleted: true, unreadCount: 1, unreadMentionCount: 1 }),
+        ]}
+        workspaceChannels={[]}
+        dms={[]}
+        members={[]}
+        onStartDm={vi.fn()}
+      />,
+    )
+
+    const row = screen.getByRole('button', { name: 'プロジェクトAの完了済みマイルストーン 2 未読3件' })
+    expect(row).toHaveTextContent('完了済み23')
+    fireEvent.click(row)
+    expect(row).toHaveAccessibleName('プロジェクトAの完了済みマイルストーン 2')
+    expect(row).toHaveTextContent(/^完了済み2$/)
+    expect(screen.getByRole('button', { name: /完了A/ })).toHaveTextContent('2')
+  })
+
   it('プロジェクトメニューから対象プロジェクトのマイルストーン作成を開始する', () => {
     const onCreateMilestone = vi.fn()
     render(

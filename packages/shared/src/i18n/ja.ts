@@ -1510,6 +1510,7 @@ export const JA_MESSAGES: Record<string, string> = {
   'Could not load the app form.': 'アプリのフォームを読み込めませんでした。',
   'Multiple choice': '複数選択',
   'Single choice': '単一選択',
+  '{count} unread': '未読{count}件',
   '{count} voted': '{count}人が投票',
   'Poll closed': '締め切り済み',
   Vote: '投票',
