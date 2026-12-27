@@ -33,13 +33,15 @@ export async function GET(_req: Request, { params }: RouteContext) {
       eq(messages.imported, false),
     )
 
+    // 「ここから未読」の線は、自分の投稿ではなく他人の最初の未読の前に出す。
     const [unread] = await db
       .select({ id: messages.id })
       .from(messages)
       .where(and(baseConditions, ne(messages.senderId, ctx.userId)))
+      .orderBy(asc(messages.createdAt), asc(messages.id))
       .limit(1)
 
-    if (!unread) return NextResponse.json({ messageId: null })
+    if (!unread) return NextResponse.json({ messageId: null, firstUnreadMessageId: null })
 
     // 未読がある場合は、自分の投稿も含めて既読境界の直後にある取得可能なメッセージを返す。
     const [initial] = await db
@@ -49,7 +51,7 @@ export async function GET(_req: Request, { params }: RouteContext) {
       .orderBy(asc(messages.createdAt), asc(messages.id))
       .limit(1)
 
-    return NextResponse.json({ messageId: initial?.id ?? null })
+    return NextResponse.json({ messageId: initial?.id ?? null, firstUnreadMessageId: unread.id })
   } catch (err) {
     console.error('[GET /api/channels/[channelId]/read]', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

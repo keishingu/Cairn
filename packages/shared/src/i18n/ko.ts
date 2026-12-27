@@ -756,6 +756,8 @@ export const KO_MESSAGES: Record<string, string> = {
   'Linking...': '연동 중...',
   List: '목록',
   'List the risks in the plan': '계획의 리스크를 나열해 주세요',
+  'Unread from here': '여기부터 읽지 않은 메시지',
+  'Could not load the unread position.': '읽지 않은 위치를 불러오지 못했습니다.',
   'Loading older messages...': '이전 메시지를 불러오는 중...',
   'Loading people to add…': '추가할 사람을 불러오는 중…',
   'Loading place photos…': '장소 사진을 불러오는 중…',

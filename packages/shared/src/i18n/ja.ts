@@ -756,6 +756,8 @@ export const JA_MESSAGES: Record<string, string> = {
   'Linking...': '連携中…',
   List: '一覧',
   'List the risks in the plan': '計画のリスクを洗い出して',
+  'Unread from here': 'ここから未読',
+  'Could not load the unread position.': '未読位置を取得できませんでした。',
   'Loading older messages...': '過去のメッセージを読み込み中...',
   'Loading people to add…': '追加候補を読み込み中…',
   'Loading place photos…': '場所の写真を取得中…',
