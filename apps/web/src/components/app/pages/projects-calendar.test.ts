@@ -167,7 +167,7 @@ describe('formatMilestoneLabel の秒表記', () => {
 
 describe('packUnifiedAllDayRows', () => {
   const projectEvent = (day: number, span: number) => ({ project: PROJECT, week: 1, day, span, row: 0 })
-  const gcalEvent = (day: number, span: number) => ({ id: 'g', title: 'G', color: '#4285F4', htmlLink: null, week: 1, day, span, row: 0 })
+  const gcalEvent = (day: number, span: number) => ({ id: 'g', title: 'G', color: '#4285F4', htmlLink: null, startDate: '2026-06-10', endDate: '2026-06-10', week: 1, day, span, row: 0 })
   const milestoneEvent = (day: number, span = 1, startTime: string | null = null) => ({
     milestone: makeMilestone({ startTime }), project: PROJECT, week: 1, day, span, row: 0,
   })
