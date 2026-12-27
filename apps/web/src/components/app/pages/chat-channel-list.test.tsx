@@ -419,12 +419,15 @@ describe('ChannelList', () => {
     const desktopAction = screen.getByRole('button', { name: 'プロジェクトAのメニュー' }).closest('.chat-sidebar-item-action')
     expect(desktopAction).toBeInTheDocument()
     expect(desktopAction).not.toHaveAttribute('data-always-visible')
+    // ホバー中だけ「…」の場所を空ける（モバイルは常に空けておく）
+    expect(desktopAction?.closest('.chat-sidebar-item')).toHaveAttribute('data-reveal-action')
 
     unmount()
     render(<ChannelList {...props} isMobile />)
 
     const mobileAction = screen.getByRole('button', { name: 'プロジェクトAのメニュー' }).closest('.chat-sidebar-item-action')
     expect(mobileAction).toHaveAttribute('data-always-visible', 'true')
+    expect(mobileAction?.closest('.chat-sidebar-item')).not.toHaveAttribute('data-reveal-action')
     expect(mobileAction).toHaveStyle({ right: '8px' })
   })
 
