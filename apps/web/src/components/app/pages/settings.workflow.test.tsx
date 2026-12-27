@@ -53,6 +53,19 @@ describe('ワークフロー設定のステータス', () => {
     expect(await screen.findByText('同じ名前のステータスがすでにあります')).toBeInTheDocument()
   })
 
+  it('通信に失敗したら、ブラウザの英文ではなく表示言語の文言を出す', async () => {
+    renderWorkflow('admin', () => { throw new TypeError('Failed to fetch') })
+    await userEvent.click(await screen.findByRole('button', { name: 'ステータスを追加' }))
+    await userEvent.type(screen.getByRole('textbox'), '新規')
+    await userEvent.click(screen.getByRole('button', { name: '追加' }))
+    expect(await screen.findByText('追加に失敗しました')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '操作' }))
+    await userEvent.click(screen.getByRole('button', { name: '編集' }))
+    await userEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('更新に失敗しました')).toBeInTheDocument()
+  })
+
   it('重複の理由は英語・韓国語にも訳がある', () => {
     const key = 'A status with this name already exists'
     expect(translate('en', key)).toBe(key)

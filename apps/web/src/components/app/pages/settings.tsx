@@ -1017,9 +1017,11 @@ async function fetchStatuses(): Promise<ProjectStatusDto[]> {
   return res.json() as Promise<ProjectStatusDto[]>
 }
 
-// API のエラー文は日本語固定なので、そのまま出さずに表示言語の文言へ置き換える
-const statusErrorKey = (res: Response, fallback: string) =>
-  res.status === 409 ? 'A status with this name already exists' : fallback
+// API のエラー文は日本語固定、通信エラーはブラウザの英文なので、どちらも表示言語の文言へ置き換える
+async function writeStatus(t: ReturnType<typeof useT>, url: string, init: RequestInit, fallback: string) {
+  const res = await fetchWithAuth(url, init).catch(() => null)
+  if (!res?.ok) throw new Error(t(res?.status === 409 ? 'A status with this name already exists' : fallback))
+}
 
 const StatusRow = ({
   status,
@@ -1040,12 +1042,11 @@ const StatusRow = ({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth(`/api/projects/statuses/${status.id}`, {
+      await writeStatus(t, `/api/projects/statuses/${status.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), color }),
-      })
-      if (!res.ok) throw new Error(t(statusErrorKey(res, 'Could not update')))
+      }, 'Could not update')
     },
     onSuccess: () => {
       setEditing(false)
@@ -1055,8 +1056,7 @@ const StatusRow = ({
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth(`/api/projects/statuses/${status.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(t('Could not delete'))
+      await writeStatus(t, `/api/projects/statuses/${status.id}`, { method: 'DELETE' }, 'Could not delete')
     },
     onSuccess: onDeleted,
   })
@@ -1185,12 +1185,11 @@ const SettingsWorkflow = () => {
 
   const addMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth('/api/projects/statuses', {
+      await writeStatus(t, '/api/projects/statuses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
-      })
-      if (!res.ok) throw new Error(t(statusErrorKey(res, 'Could not add')))
+      }, 'Could not add')
     },
     onSuccess: () => {
       setShowAdd(false)
