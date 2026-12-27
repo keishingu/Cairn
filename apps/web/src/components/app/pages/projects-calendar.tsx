@@ -566,16 +566,20 @@ export function packUnifiedAllDayRows(
   }
 }
 
+/** 一部の日だけ表示するアイテムの区間。index は渡した items の位置 */
+interface RowSegment { index: number; week: number; day: number; span: number }
+
 interface RowItem { week: number; day: number; span: number; row: number; name: string }
 
 /**
  * 週行に収まる行数を超えたアイテムを隠し、隠れた日の最終可視行を「+N」用に確保する。
  * 最終可視行のアイテムが覆う日のどれかに隠れ分がある場合は、そのアイテムも隠す（不動点まで繰り返す）。
+ * 隠れたのが1件だけの日は「+1」と同じ1行で本体を出せるため、その日の分だけ切り出して segments で返す（最終可視行に置く）。
  */
 export function computeRowVisibility(
   items: RowItem[],
   maxRows: number,
-): { visible: boolean[]; hiddenByDay: Map<string, string[]> } {
+): { visible: boolean[]; hiddenByDay: Map<string, string[]>; segments: RowSegment[] } {
   const visible = items.map(it => it.row < maxRows)
   const dayKey = (week: number, day: number) => `${week}-${day}`
   const collect = () => {
@@ -601,7 +605,20 @@ export function computeRowVisibility(
     if (!changed) break
     hiddenByDay = collect()
   }
-  return { visible, hiddenByDay }
+  const segments: RowSegment[] = []
+  items.forEach((it, index) => {
+    if (visible[index]) return
+    let current: RowSegment | null = null
+    for (let day = it.day; day < it.day + it.span; day++) {
+      if (hiddenByDay.get(dayKey(it.week, day))?.length !== 1) { current = null; continue }
+      if (current) current.span++
+      else segments.push(current = { index, week: it.week, day, span: 1 })
+    }
+  })
+  for (const { week, day, span } of segments) {
+    for (let d = day; d < day + span; d++) hiddenByDay.delete(dayKey(week, d))
+  }
+  return { visible, hiddenByDay, segments }
 }
 
 /** 1週行に収まる終日アイテムの行数（日付エリアと余白を除く） */
@@ -765,10 +782,16 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
     const result = computeRowVisibility(items, maxRows)
     const pn = packed.projects.length
     const gn = packed.gcal.length
+    const pick = <T extends { day: number; span: number; row: number }>(list: T[], offset: number): T[] => [
+      ...list.filter((_, i) => result.visible[offset + i]),
+      ...result.segments
+        .filter(seg => seg.index >= offset && seg.index < offset + list.length)
+        .map(seg => ({ ...list[seg.index - offset]!, day: seg.day, span: seg.span, row: maxRows - 1 })),
+    ]
     return {
-      project: result.visible.slice(0, pn),
-      gcal: result.visible.slice(pn, pn + gn),
-      milestone: result.visible.slice(pn + gn),
+      projects: pick(packed.projects, 0),
+      gcal: pick(packed.gcal, pn),
+      milestones: pick(packed.milestones, pn + gn),
       hiddenByDay: result.hiddenByDay,
     }
   }, [packed, maxRows, t])
@@ -958,8 +981,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
             ))
           ) : (
             <>
-              {packed.projects.map((e, i) => {
-                if (!visibility.project[i]) return null
+              {visibility.projects.map((e, i) => {
                 const barColor = e.project.statusColor ?? '#9CA3AF'
                 const cfg = { bg: barColor + '18', bar: barColor, text: barColor }
                 const colW = 100 / 7
@@ -991,8 +1013,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   </button>
                 )
               })}
-              {packed.milestones.map((e, i) => {
-                if (!visibility.milestone[i]) return null
+              {visibility.milestones.map((e, i) => {
                 const barColor = e.project?.statusColor ?? '#64748B'
                 const label = formatMilestoneLabel(e.milestone, t)
                 const colW = 100 / 7
@@ -1011,8 +1032,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   />
                 )
               })}
-              {packed.gcal.map((e, i) => {
-                if (!visibility.gcal[i]) return null
+              {visibility.gcal.map((e, i) => {
                 const colW = 100 / 7
                 const left = `calc(${e.day * colW}% + 4px)`
                 const width = `calc(${e.span * colW}% - 8px)`
