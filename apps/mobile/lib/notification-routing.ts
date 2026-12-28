@@ -1,4 +1,4 @@
-type NotificationType = 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai'
+type NotificationType = 'mention' | 'dm' | 'task' | 'file' | 'status' | 'invite' | 'reaction' | 'ai' | 'milestone'
 
 export interface NotificationRouteInput {
   type: NotificationType
@@ -23,7 +23,7 @@ export type NotificationDestination =
   | { kind: 'channel'; channelId: string; messageId?: string }
   | { kind: 'screen'; path: NotificationScreenPath; params?: Record<string, string> }
 
-const CHANNEL_NOTIFICATION_TYPES = new Set<NotificationType>(['mention', 'dm', 'file', 'reaction'])
+const CHANNEL_NOTIFICATION_TYPES = new Set<NotificationType>(['mention', 'dm', 'file', 'reaction', 'milestone'])
 
 const URL_SCREENS: Array<{ prefix: string; path: NotificationScreenPath }> = [
   { prefix: '/tasks', path: '/(app)/tasks' },

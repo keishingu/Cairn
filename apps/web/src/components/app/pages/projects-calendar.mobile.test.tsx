@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import React from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import type { ProjectDto } from '@/app/api/projects/route'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PageCalendar } from './projects-calendar'
 
 vi.mock('@/components/app/mobile/header', () => ({
@@ -20,12 +20,10 @@ vi.mock('@/components/app/mobile/header', () => ({
 
 vi.mock('../mobile/create-project-sheet', () => ({
   CreateProjectSheet: ({
-    initialStartDate,
-    initialEndDate,
+    initialDraft,
     onCreated,
   }: {
-    initialStartDate: string
-    initialEndDate: string
+    initialDraft: { startDate: string; endDate: string }
     onCreated: (project: ProjectDto) => void
   }) => {
     const queryClient = useQueryClient()
@@ -35,8 +33,8 @@ vi.mock('../mobile/create-project-sheet', () => ({
       description: null,
       statusName: null,
       statusColor: null,
-      startDate: initialStartDate,
-      endDate: initialEndDate,
+      startDate: initialDraft.startDate,
+      endDate: initialDraft.endDate,
       memberCount: 0,
       memberNames: [],
       memberAvatarUrls: [],
@@ -48,12 +46,12 @@ vi.mock('../mobile/create-project-sheet', () => ({
       coverPhotoIdx: 0,
       coverPhotoUrl: null,
       location: null,
-      placeId: null,
+      placeId: null, tags: [],
     }
 
     return (
       <div data-testid="create-project-sheet">
-        <div>{initialStartDate} - {initialEndDate}</div>
+        <div>{initialDraft.startDate} - {initialDraft.endDate}</div>
         <button
           type="button"
           onClick={() => {
@@ -141,7 +139,7 @@ function makeProject(overrides: Partial<ProjectDto> = {}): ProjectDto {
     coverPhotoIdx: 0,
     coverPhotoUrl: null,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
     ...overrides,
   }
 }
@@ -150,12 +148,12 @@ function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200 })
 }
 
-function mockCalendarApis(projects: ProjectDto[] = []) {
+function mockCalendarApis(projects: ProjectDto[] = [], milestones: unknown[] = []) {
   mockFetchWithAuth.mockImplementation(async (url: string) => {
     if (url === '/api/projects') return jsonResponse(projects)
     if (url === '/api/projects/statuses') return jsonResponse([])
     if (url === '/api/calendar/google/status') return jsonResponse({ connected: false, configured: false })
-    if (url === '/api/milestones') return jsonResponse([])
+    if (url === '/api/milestones') return jsonResponse(milestones)
     throw new Error(`Unexpected fetch: ${url}`)
   })
 }
@@ -260,16 +258,85 @@ describe('PageCalendar (モバイル)', () => {
     expect(await screen.findByTestId('create-project-sheet')).toHaveTextContent(`${todayIso} - ${todayIso}`)
   })
 
-  it('管理者でない場合はモバイル作成導線を出さない', async () => {
+  describe('日付からのマイルストーン作成', () => {
+    const permissions = (role: 'admin' | 'member' | 'viewer') => ({
+      wsRole: role, isHosting: false, isAdmin: role === 'admin', isMember: role !== 'viewer', isJoined: true, isGuest: false,
+    })
+    const renderPc = async () => {
+      mockCalendarApis([
+        makeProject({ id: 'old', title: '過去の山行', startDate: '2020-01-01', endDate: '2020-01-02' }),
+        makeProject({ id: 'now', title: '実施中の山行' }),
+        makeProject({ id: 'arc', title: '終わった山行', archived: true, startDate: '2020-01-01', endDate: '2020-01-02' }),
+      ])
+      const get = mockFetchWithAuth.getMockImplementation()!
+      mockFetchWithAuth.mockImplementation(async url => {
+        if (url === '/api/workspaces/members?status=active') return jsonResponse([])
+        if (url === '/api/projects/old/milestones') return jsonResponse({ id: 'm', projectId: 'old', title: '審査' })
+        return get(url)
+      })
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <div className="app-root"><PageCalendar openPanel={vi.fn()} /></div>
+        </QueryClientProvider>,
+      )
+      await screen.findAllByRole('button', { name: '実施中の山行' })
+      const grid = screen.getByTestId('month-calendar').lastElementChild as HTMLElement
+      vi.spyOn(grid, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 700, height: 600 } as DOMRect)
+      fireEvent.mouseDown(grid, { button: 0, clientX: 350, clientY: 250 })
+      fireEvent.mouseUp(grid, { clientX: 350, clientY: 250 })
+    }
+
+    it('管理者は入力を引き継いで切り替えられ、プロジェクトを選ぶまで作成できない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('admin'))
+      const user = userEvent.setup()
+      await renderPc()
+
+      await user.type(screen.getByLabelText(/プロジェクト名/), '審査')
+      await user.click(screen.getByRole('button', { name: 'マイルストーン' }))
+      const dialog = within(screen.getByRole('dialog', { name: 'マイルストーンを作成' }))
+      expect(dialog.getByLabelText(/マイルストーン名/)).toHaveValue('審査')
+      expect(dialog.getByLabelText('開始日')).not.toHaveValue('')
+      expect(dialog.queryByText('終わった山行')).not.toBeInTheDocument()
+
+      await user.click(dialog.getByRole('button', { name: '作成する' }))
+      expect(dialog.getByRole('alert')).toHaveTextContent('マイルストーンを追加する予定を選択してください')
+      expect(mockFetchWithAuth.mock.calls.some(([url]) => url.endsWith('/milestones') && url !== '/api/milestones')).toBe(false)
+
+      await user.type(dialog.getByPlaceholderText('プロジェクトを検索…'), '過去{Enter}')
+      expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+      await user.click(dialog.getByRole('button', { name: '作成する' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(mockFetchWithAuth).toHaveBeenCalledWith('/api/projects/old/milestones')
+      // 作成したものがカレンダーに出るよう、横断一覧を取り直す
+      await waitFor(() => expect(mockFetchWithAuth.mock.calls.filter(([url]) => url === '/api/milestones')).toHaveLength(2))
+    })
+
+    it('メンバーはマイルストーンだけを作成でき、切り替えは出ない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('member'))
+      await renderPc()
+
+      expect(screen.getByRole('dialog', { name: 'マイルストーンを作成' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'マイルストーン' })).not.toBeInTheDocument()
+    })
+
+    it('閲覧のみのロールでは作成フォームを開かない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('viewer'))
+      await renderPc()
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  it('作成権限のないゲストにはモバイル作成導線を出さない', async () => {
     const user = userEvent.setup()
     const today = new Date()
     const todayLabel = `${today.getMonth() + 1}月${today.getDate()}日(${['日', '月', '火', '水', '木', '金', '土'][today.getDay()]})`
     mockUseWorkspacePermissions.mockReturnValue({
-      wsRole: 'member',
+      wsRole: 'guest',
       isHosting: false,
       isAdmin: false,
       isJoined: true,
-      isGuest: false,
+      isGuest: true,
     })
 
     renderPage()
@@ -388,6 +455,69 @@ describe('PageCalendar (モバイル)', () => {
     })
 
     expect(screen.getByText(next)).toBeInTheDocument()
+  })
+
+  describe('PCの月表示の「他 N 件」', () => {
+    const renderOverflowingDay = async () => {
+      // 1週行に2行だけ収まる高さにし、5件の日を「1件 + 他 4 件」にする
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue((28 + 4 + 24 * 2 - 2) * 6)
+      const start = new Date(new Date().getFullYear(), new Date().getMonth(), 10)
+      const end = new Date(start)
+      end.setDate(start.getDate() + 20)
+      mockCalendarApis([
+        makeProject({ id: 'p1', title: '長期山行', startDate: iso(start), endDate: iso(end) }),
+        ...['A', 'B', 'C'].map(name => makeProject({ id: name, title: `山行${name}`, startDate: iso(start), endDate: iso(start) })),
+      ], [{
+        id: 'm1', projectId: 'p1', projectTitle: '長期山行', title: '準備', completed: false,
+        startDate: iso(start), endDate: iso(end), startTime: null, endTime: null,
+      }])
+      const openPanel = vi.fn()
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <div className="app-root"><PageCalendar openPanel={openPanel} /></div>
+        </QueryClientProvider>,
+      )
+      const more = await screen.findByRole('button', { name: /他 4 件/ })
+      return { openPanel, more, start, end }
+    }
+
+    afterEach(() => { vi.restoreAllMocks() })
+
+    it('クリックすると表示中の予定も含めてその日の全件が開き、選ぶと詳細を開いて閉じる', async () => {
+      const user = userEvent.setup()
+      const { openPanel, more, start, end } = await renderOverflowingDay()
+
+      await user.click(more)
+      const dialog = within(screen.getByRole('dialog'))
+      for (const name of ['山行A', '山行B', '山行C']) expect(dialog.getByRole('button', { name })).toBeInTheDocument()
+      const md = (d: Date) => `${d.getMonth() + 1}/${d.getDate()}`
+      expect(dialog.getByTitle('長期山行')).toHaveTextContent(`${md(start)}–${md(end)}`)
+      expect(dialog.getByTitle('長期山行 / 準備')).toHaveTextContent(`${md(start)}–${md(end)}`)
+
+      await user.click(dialog.getByRole('button', { name: '山行C' }))
+      expect(openPanel).toHaveBeenCalledWith(expect.objectContaining({ id: 'C' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('Esc で閉じると「他 N 件」へフォーカスが戻る', async () => {
+      const user = userEvent.setup()
+      const { more } = await renderOverflowingDay()
+
+      await user.click(more)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(more).toHaveFocus()
+    })
+
+    it('外側のクリックでは閉じるだけで新規作成を開かない', async () => {
+      const user = userEvent.setup()
+      const { more } = await renderOverflowingDay()
+
+      await user.click(more)
+      await user.click(screen.getByTestId('day-events-backdrop'))
+      expect(screen.getAllByRole('button', { name: /他 4 件/ })).toHaveLength(1)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
   })
 
   it('週表示のホイールでは表示中の週を変えない', async () => {

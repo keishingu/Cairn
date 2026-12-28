@@ -45,16 +45,19 @@ import {
   formatAppMonthDayTime,
   isAiChatModel,
   isCalendarWeekStart,
+  MILESTONE_REMINDER_MINUTES,
   type AccentId,
   type AiChatAccessLevel,
   type AiChatModel,
   type AiSearchRecencyWeight,
   type CalendarWeekStart,
+  type MilestoneReminderMinutes,
   type LocalePreference,
 } from '@cairn/shared'
 import { writeStoredCalendarWeekStart } from '@/lib/calendar-week-start'
 import { createClient as createSupabaseClient } from '@/lib/supabase/client'
 import { LoginMethodsSettings } from '../login-methods-settings'
+import { ProjectTagsSettings } from '../project-tags-settings'
 import { ProfileAttributesSettings } from '../profile-attributes-settings'
 import { AutomationsSettings } from '../automations-settings'
 import { SettingsProjectRoles } from '../settings-project-roles'
@@ -350,6 +353,19 @@ const SettingsAccount = () => {
     },
   })
 
+  const milestoneReminderMutation = useMutation({
+    mutationFn: async (minutes: MilestoneReminderMinutes) => {
+      const res = await fetchWithAuth('/api/me', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ milestoneReminderMinutes: minutes }),
+      })
+      if (!res.ok) throw new Error(t('Could not update'))
+      return minutes
+    },
+    onSuccess: (minutes) => patchCurrentUserCache(queryClient, { milestoneReminderMinutes: minutes }),
+  })
+
   const deleteAccountMutation = useMutation({
     mutationFn: async () => {
       const res = await fetchWithAuth('/api/me/account', {
@@ -527,37 +543,63 @@ const SettingsAccount = () => {
 
       <LoginMethodsSettings />
 
-      {FEATURE_FLAGS.aiPmo && (
-        <section style={{ marginBottom: 24 }}>
-          <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Notifications')}</h2>
-          <div className="card" style={{ padding: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('AI PMO nudges')}</div>
-                <div
-                  style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}
-                >
-                  {t('Shows reminders only you can see in chat about due dates and stalled work')}
-                </div>
+      <section style={{ marginBottom: 24 }}>
+        <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Notifications')}</h2>
+        <div className="card" style={{ padding: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('Milestone start reminders')}</div>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}>
+                {t('For projects you have joined. Milestones without a start time are notified at 18:00 the day before.')}
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={user?.aiNudgesEnabled ?? true}
-                aria-label={t('AI PMO nudges')}
-                disabled={aiNudgesMutation.isPending}
-                onClick={() => aiNudgesMutation.mutate(!(user?.aiNudgesEnabled ?? true))}
-                style={{ border: 'none', background: 'transparent', padding: 0, flexShrink: 0 }}
-              >
-                <Toggle on={user?.aiNudgesEnabled ?? true} />
-              </button>
             </div>
-            {aiNudgesMutation.isError && (
-              <InlineError style={{ padding: '0 16px 10px' }}>{(aiNudgesMutation.error as Error).message}</InlineError>
-            )}
+            <select
+              className="form-control"
+              aria-label={t('Milestone start reminders')}
+              value={milestoneReminderMutation.isPending ? milestoneReminderMutation.variables : (user?.milestoneReminderMinutes ?? '')}
+              disabled={!user || milestoneReminderMutation.isPending}
+              onChange={(event) => milestoneReminderMutation.mutate(Number(event.target.value) as MilestoneReminderMinutes)}
+              style={{ flexShrink: 0, cursor: 'pointer' }}
+            >
+              {user?.milestoneReminderMinutes === undefined && <option value="">—</option>}
+              {MILESTONE_REMINDER_MINUTES.map((minutes) => (
+                <option key={minutes} value={minutes}>{t(MILESTONE_REMINDER_LABELS[minutes])}</option>
+              ))}
+            </select>
           </div>
-        </section>
-      )}
+          {milestoneReminderMutation.isError && (
+            <InlineError style={{ padding: '0 16px 10px' }}>{milestoneReminderMutation.error.message}</InlineError>
+          )}
+          {FEATURE_FLAGS.aiPmo && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 16px', borderTop: '1px solid var(--divider)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 'var(--fs-md)', fontWeight: 600 }}>{t('AI PMO nudges')}</div>
+                  <div
+                    style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginTop: 2, lineHeight: 1.5 }}
+                  >
+                    {t('Shows reminders only you can see in chat about due dates and stalled work')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={user?.aiNudgesEnabled ?? true}
+                  aria-label={t('AI PMO nudges')}
+                  disabled={aiNudgesMutation.isPending}
+                  onClick={() => aiNudgesMutation.mutate(!(user?.aiNudgesEnabled ?? true))}
+                  style={{ border: 'none', background: 'transparent', padding: 0, flexShrink: 0 }}
+                >
+                  <Toggle on={user?.aiNudgesEnabled ?? true} />
+                </button>
+              </div>
+              {aiNudgesMutation.isError && (
+                <InlineError style={{ padding: '0 16px 10px' }}>{(aiNudgesMutation.error as Error).message}</InlineError>
+              )}
+            </>
+          )}
+        </div>
+      </section>
 
       <section style={{ marginBottom: 24 }}>
         <h2 style={{ margin: '0 0 10px', fontSize: 'var(--fs-lg)', fontWeight: 600 }}>{t('Dangerous actions')}</h2>
@@ -672,6 +714,14 @@ const SettingsAccount = () => {
       </section>
     </div>
   )
+}
+
+const MILESTONE_REMINDER_LABELS: Record<MilestoneReminderMinutes, string> = {
+  0: 'Off',
+  10: '10 minutes before',
+  30: '30 minutes before',
+  60: '1 hour before',
+  1440: '1 day before',
 }
 
 const WEEK_START_OPTIONS: { value: CalendarWeekStart; label: string }[] = [
@@ -1017,12 +1067,20 @@ async function fetchStatuses(): Promise<ProjectStatusDto[]> {
   return res.json() as Promise<ProjectStatusDto[]>
 }
 
+// API のエラー文は日本語固定、通信エラーはブラウザの英文なので、どちらも表示言語の文言へ置き換える
+async function writeStatus(t: ReturnType<typeof useT>, url: string, init: RequestInit, fallback: string) {
+  const res = await fetchWithAuth(url, init).catch(() => null)
+  if (!res?.ok) throw new Error(t(res?.status === 409 ? 'A status with this name already exists' : fallback))
+}
+
 const StatusRow = ({
   status,
+  canManage,
   onSaved,
   onDeleted,
 }: {
   status: ProjectStatusDto
+  canManage: boolean
   onSaved: () => void
   onDeleted: () => void
 }) => {
@@ -1034,12 +1092,11 @@ const StatusRow = ({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth(`/api/projects/statuses/${status.id}`, {
+      await writeStatus(t, `/api/projects/statuses/${status.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name.trim(), color }),
-      })
-      if (!res.ok) throw new Error(t('Could not update'))
+      }, 'Could not update')
     },
     onSuccess: () => {
       setEditing(false)
@@ -1049,8 +1106,7 @@ const StatusRow = ({
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth(`/api/projects/statuses/${status.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error(t('Could not delete'))
+      await writeStatus(t, `/api/projects/statuses/${status.id}`, { method: 'DELETE' }, 'Could not delete')
     },
     onSuccess: onDeleted,
   })
@@ -1068,12 +1124,14 @@ const StatusRow = ({
           }}
         />
         <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, flex: 1 }}>{status.name}</span>
-        <RowActionMenu
-          actions={[
-            { icon: 'edit', label: t('Edit'), onSelect: () => setEditing(true) },
-            { icon: 'trash', label: t('Delete'), danger: true, onSelect: () => setConfirmDel(true) },
-          ]}
-        />
+        {canManage && (
+          <RowActionMenu
+            actions={[
+              { icon: 'edit', label: t('Edit'), onSelect: () => { saveMutation.reset(); setEditing(true) } },
+              { icon: 'trash', label: t('Delete'), danger: true, onSelect: () => setConfirmDel(true) },
+            ]}
+          />
+        )}
         <ConfirmDialog
           open={confirmDel}
           title={t('Delete status')}
@@ -1133,7 +1191,7 @@ const StatusRow = ({
         ))}
       </div>
       {saveMutation.isError && (
-        <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{t('Could not update')}</InlineError>
+        <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{saveMutation.error.message}</InlineError>
       )}
       <div style={{ display: 'flex', gap: 6 }}>
         <button
@@ -1164,7 +1222,8 @@ const StatusRow = ({
 const SettingsWorkflow = () => {
   const t = useT()
   const queryClient = useQueryClient()
-  const { data: statuses = [], isLoading } = useQuery({
+  const { isAdmin } = useWorkspacePermissions()
+  const { data: statuses = [], isLoading, isError } = useQuery({
     queryKey: ['statuses'],
     queryFn: fetchStatuses,
   })
@@ -1176,12 +1235,11 @@ const SettingsWorkflow = () => {
 
   const addMutation = useMutation({
     mutationFn: async () => {
-      const res = await fetchWithAuth('/api/projects/statuses', {
+      await writeStatus(t, '/api/projects/statuses', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: newName.trim(), color: newColor }),
-      })
-      if (!res.ok) throw new Error(t('Could not add'))
+      }, 'Could not add')
     },
     onSuccess: () => {
       setShowAdd(false)
@@ -1207,6 +1265,8 @@ const SettingsWorkflow = () => {
             <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-4)', fontSize: 'var(--fs-md)' }}>
               {t('Loading...')}
             </div>
+          ) : isError ? (
+            <InlineError style={{ padding: 20 }}>{t('Could not load statuses. Please reload.')}</InlineError>
           ) : (
             statuses.map((s, i) => (
               <div
@@ -1215,12 +1275,12 @@ const SettingsWorkflow = () => {
                   borderBottom: i < statuses.length - 1 ? '1px solid var(--divider)' : 'none',
                 }}
               >
-                <StatusRow status={s} onSaved={invalidate} onDeleted={invalidate} />
+                <StatusRow status={s} canManage={isAdmin} onSaved={invalidate} onDeleted={invalidate} />
               </div>
             ))
           )}
 
-          {showAdd ? (
+          {!isAdmin ? null : showAdd ? (
             <div
               style={{
                 padding: '12px 14px',
@@ -1271,7 +1331,7 @@ const SettingsWorkflow = () => {
                 ))}
               </div>
               {addMutation.isError && (
-                <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{t('Could not add')}</InlineError>
+                <InlineError style={{ fontSize: 'var(--fs-sm)' }}>{addMutation.error.message}</InlineError>
               )}
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
@@ -1307,7 +1367,7 @@ const SettingsWorkflow = () => {
               }}
             >
               <button
-                onClick={() => setShowAdd(true)}
+                onClick={() => { addMutation.reset(); setShowAdd(true) }}
                 style={{
                   width: '100%',
                   padding: '10px',
@@ -1330,6 +1390,11 @@ const SettingsWorkflow = () => {
             </div>
           )}
         </div>
+        {!isAdmin && (
+          <p style={{ margin: '10px 0 0', color: 'var(--text-4)', fontSize: 'var(--fs-sm)' }}>
+            {t('Only admins can add, edit, or delete statuses.')}
+          </p>
+        )}
       </section>
     </div>
   )
@@ -3868,6 +3933,7 @@ export function getSettingsNavGroups(
     { id: 'general', label: 'Workspace settings', icon: 'settings' },
     { id: 'workflow', label: 'Workflow', icon: 'flag' },
     { id: 'project-roles', label: 'Roles', icon: 'users' },
+    { id: 'project-tags', label: 'Project tags', icon: 'hash' },
     { id: 'profile-attributes', label: 'Profile attributes', icon: 'hash' },
     { id: 'ai', label: 'AI agent', icon: 'sparkles' },
     // 一覧は member 以上だけが見られる（API もゲストを 403 にする）ため、ゲストには項目ごと出さない
@@ -3927,6 +3993,7 @@ const SETTINGS_SECTION_COMPONENTS: Record<string, React.ComponentType> = {
   general: SettingsWorkspaceGeneral,
   workflow: SettingsWorkflow,
   'project-roles': SettingsProjectRoles,
+  'project-tags': ProjectTagsSettings,
   'profile-attributes': ProfileAttributesSettings,
   ai: SettingsAI,
   automations: AutomationsSettings,

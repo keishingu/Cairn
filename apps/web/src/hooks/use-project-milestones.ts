@@ -29,6 +29,9 @@ interface PatchProjectMilestoneVariables {
   input: PatchMilestoneInput
 }
 
+/** ワークスペース横断の一覧（全体カレンダー） */
+export const WORKSPACE_MILESTONES_QUERY_KEY = ['milestones'] as const
+
 async function parseError(res: Response, fallback: string) {
   const data = await res.json().catch(() => ({})) as { error?: unknown }
   // 入力検証の失敗は error がオブジェクトで返るため、そのまま文言にしない
@@ -52,6 +55,7 @@ function updateMilestoneCache(queryClient: QueryClient, projectId: string, updat
     old => old?.map(milestone => milestone.id === updated.id ? updated : milestone) ?? [updated],
   )
   void queryClient.invalidateQueries({ queryKey })
+  void queryClient.invalidateQueries({ queryKey: WORKSPACE_MILESTONES_QUERY_KEY })
   void queryClient.invalidateQueries({ queryKey: chatQueryKeys.projectChannels })
 }
 
@@ -83,6 +87,7 @@ export function useCreateProjectMilestone(projectId: string) {
     onSuccess: (created) => {
       queryClient.setQueryData<MilestoneDto[]>(queryKey, old => old ? [...old, created] : [created])
       void queryClient.invalidateQueries({ queryKey })
+      void queryClient.invalidateQueries({ queryKey: WORKSPACE_MILESTONES_QUERY_KEY })
       void queryClient.invalidateQueries({ queryKey: chatQueryKeys.projectChannels })
     },
   })
@@ -105,6 +110,7 @@ export function useProjectMilestones(projectId: string) {
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey })
+    void queryClient.invalidateQueries({ queryKey: WORKSPACE_MILESTONES_QUERY_KEY })
     void queryClient.invalidateQueries({ queryKey: chatQueryKeys.projectChannels })
   }
 

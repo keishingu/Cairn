@@ -2,12 +2,17 @@
 
 import React from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Icon, StatusChip } from '../primitives'
+import { Icon, StatusChip, portalHostFor } from '../primitives'
 import { CreateProjectSheet } from '../mobile/create-project-sheet'
 import { PageToolbar, SegmentedControl, ScopeToggle } from './page-toolbar'
 import { useProjectsScope, filterProjectsByScope } from '@/hooks/use-projects-scope'
 import { CreateProjectModal } from './create-project-modal'
 import { FilterPopover } from './filter-popover'
+import { CreateMilestoneOnDateModal } from './create-milestone-modal'
+import type { CreateDraft, CreateKind } from './create-kind-switch'
+import { WORKSPACE_MILESTONES_QUERY_KEY } from '@/hooks/use-project-milestones'
+import { toast } from '@/lib/toast'
+import { DayEventsPopover, type DayEventItem } from './day-events-popover'
 import { useCurrentUser, useWorkspacePermissions } from '@/hooks/use-current-user'
 import { readStoredCalendarWeekStart, writeStoredCalendarWeekStart } from '@/lib/calendar-week-start'
 import { useMonthSwipeNavigation, useMonthWheelNavigation } from '@/lib/use-month-navigation'
@@ -132,6 +137,8 @@ interface GcalDisplayEvent {
   title: string
   color: string
   htmlLink: string | null
+  startDate: string
+  endDate: string
   week: number
   day: number
   span: number
@@ -176,7 +183,7 @@ export function buildGcalEvents(
       weekEnd.setDate(weekEnd.getDate() + (6 - day))
       const segEnd = weekEnd < visEnd ? weekEnd : visEnd
       const span = daysBetween(cur, segEnd) + 1
-      raw.push({ id: ev.id, title: ev.title, color: ev.calendarColor ?? '#4285F4', htmlLink: ev.htmlLink, week, day, span })
+      raw.push({ id: ev.id, title: ev.title, color: ev.calendarColor ?? '#4285F4', htmlLink: ev.htmlLink, startDate: ev.startDate, endDate: ev.endDate, week, day, span })
       cur = new Date(segEnd)
       cur.setDate(cur.getDate() + 1)
     }
@@ -371,7 +378,7 @@ export function buildGcalWeekEvents(events: GcalEventDto[], weekStart: Date): Gc
     const visEnd = end > weekEnd ? new Date(weekEnd) : end
     const day = daysBetween(weekStart, visStart)
     const span = daysBetween(visStart, visEnd) + 1
-    raw.push({ id: ev.id, title: ev.title, color: ev.calendarColor ?? '#4285F4', htmlLink: ev.htmlLink, week: 0, day, span })
+    raw.push({ id: ev.id, title: ev.title, color: ev.calendarColor ?? '#4285F4', htmlLink: ev.htmlLink, startDate: ev.startDate, endDate: ev.endDate, week: 0, day, span })
   }
 
   const result: GcalDisplayEvent[] = []
@@ -563,16 +570,20 @@ export function packUnifiedAllDayRows(
   }
 }
 
+/** 一部の日だけ表示するアイテムの区間。index は渡した items の位置 */
+interface RowSegment { index: number; week: number; day: number; span: number }
+
 interface RowItem { week: number; day: number; span: number; row: number; name: string }
 
 /**
  * 週行に収まる行数を超えたアイテムを隠し、隠れた日の最終可視行を「+N」用に確保する。
  * 最終可視行のアイテムが覆う日のどれかに隠れ分がある場合は、そのアイテムも隠す（不動点まで繰り返す）。
+ * 隠れたのが1件だけの日は「+1」と同じ1行で本体を出せるため、その日の分だけ切り出して segments で返す（最終可視行に置く）。
  */
 export function computeRowVisibility(
   items: RowItem[],
   maxRows: number,
-): { visible: boolean[]; hiddenByDay: Map<string, string[]> } {
+): { visible: boolean[]; hiddenByDay: Map<string, string[]>; segments: RowSegment[] } {
   const visible = items.map(it => it.row < maxRows)
   const dayKey = (week: number, day: number) => `${week}-${day}`
   const collect = () => {
@@ -598,7 +609,20 @@ export function computeRowVisibility(
     if (!changed) break
     hiddenByDay = collect()
   }
-  return { visible, hiddenByDay }
+  const segments: RowSegment[] = []
+  items.forEach((it, index) => {
+    if (visible[index]) return
+    let current: RowSegment | null = null
+    for (let day = it.day; day < it.day + it.span; day++) {
+      if (hiddenByDay.get(dayKey(it.week, day))?.length !== 1) { current = null; continue }
+      if (current) current.span++
+      else segments.push(current = { index, week: it.week, day, span: 1 })
+    }
+  })
+  for (const { week, day, span } of segments) {
+    for (let d = day; d < day + span; d++) hiddenByDay.delete(dayKey(week, d))
+  }
+  return { visible, hiddenByDay, segments }
 }
 
 /** 1週行に収まる終日アイテムの行数（日付エリアと余白を除く） */
@@ -656,6 +680,14 @@ interface CalendarGridProps {
   onMilestoneClick: (milestone: WorkspaceMilestoneDto) => void
   onDateSelect: (start: string, end: string) => void
   isLoading: boolean
+}
+
+interface OpenDay {
+  week: number
+  day: number
+  trigger: HTMLElement
+  portalHost: HTMLElement
+  anchorRect: { left: number; top: number; width: number }
 }
 
 function formatISO(d: Date): string {
@@ -754,13 +786,74 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
     const result = computeRowVisibility(items, maxRows)
     const pn = packed.projects.length
     const gn = packed.gcal.length
+    const pick = <T extends { day: number; span: number; row: number }>(list: T[], offset: number): T[] => [
+      ...list.filter((_, i) => result.visible[offset + i]),
+      ...result.segments
+        .filter(seg => seg.index >= offset && seg.index < offset + list.length)
+        .map(seg => ({ ...list[seg.index - offset]!, day: seg.day, span: seg.span, row: maxRows - 1 })),
+    ]
     return {
-      project: result.visible.slice(0, pn),
-      gcal: result.visible.slice(pn, pn + gn),
-      milestone: result.visible.slice(pn + gn),
+      projects: pick(packed.projects, 0),
+      gcal: pick(packed.gcal, pn),
+      milestones: pick(packed.milestones, pn + gn),
       hiddenByDay: result.hiddenByDay,
     }
   }, [packed, maxRows, t])
+  const [openDay, setOpenDay] = React.useState<OpenDay | null>(null)
+  const closeDay = React.useCallback(() => {
+    openDay?.trigger.focus()
+    setOpenDay(null)
+  }, [openDay])
+  // 月を移ると同じ位置のセルが別の日になるため、開いたままにしない
+  React.useEffect(() => { setOpenDay(null) }, [year, month, weekStartsOn])
+
+  const openDayEvents = (week: number, day: number, trigger: HTMLElement) => {
+    const grid = gridBodyRef.current
+    const portalHost = portalHostFor(trigger)
+    if (!grid || !portalHost) return
+    const rect = grid.getBoundingClientRect()
+    const width = rect.width / 7
+    setOpenDay({
+      week, day, trigger, portalHost,
+      anchorRect: { left: rect.left + day * width, top: rect.top + week * (rect.height / 6), width },
+    })
+  }
+
+  const openDayItems = React.useMemo((): DayEventItem[] => {
+    if (!openDay) return []
+    const covers = (e: { week: number; day: number; span: number }) => e.week === openDay.week && eventCoversDay(e, openDay.day)
+    const period = (start: string | null, end: string | null) => (end && end !== start ? formatDateRange(start, end) : '')
+    // 開いた先のパネルを閉じたときに戻れるよう、先に「他 N 件」へフォーカスを返す
+    const closeThen = (action: () => void) => () => { closeDay(); action() }
+    return [
+      ...packed.projects.filter(covers).map(e => ({
+        row: e.row,
+        item: {
+          key: `c-${e.project.id}`, kind: 'project' as const, label: e.project.title,
+          color: e.project.statusColor ?? '#9CA3AF',
+          period: period(e.project.startDate, e.project.endDate),
+          onClick: closeThen(() => onEventClick(e.project)),
+        },
+      })),
+      ...packed.milestones.filter(covers).map(e => ({
+        row: e.row,
+        item: {
+          key: `m-${e.milestone.id}`, kind: 'milestone' as const, label: formatMilestoneLabel(e.milestone, t),
+          color: e.project?.statusColor ?? '#64748B',
+          period: period(e.milestone.startDate, e.milestone.endDate), completed: e.milestone.completed,
+          onClick: closeThen(() => onMilestoneClick(e.milestone)),
+        },
+      })),
+      ...packed.gcal.filter(covers).map(e => ({
+        row: e.row,
+        item: {
+          key: `g-${e.row}-${e.id}`, kind: 'gcal' as const, label: e.title, color: e.color,
+          period: period(e.startDate, e.endDate), href: e.htmlLink,
+        },
+      })),
+    ].sort((a, b) => a.row - b.row).map(({ item }) => item)
+  }, [openDay, closeDay, packed, onEventClick, onMilestoneClick, t])
+
   const isDragging = React.useRef(false)
   const [dragStart, setDragStart] = React.useState<string | null>(null)
   const [dragEnd, setDragEnd] = React.useState<string | null>(null)
@@ -893,8 +986,8 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
             ))
           ) : (
             <>
-              {packed.projects.map((e, i) => {
-                if (!visibility.project[i]) return null
+              {/* 高さが変わると表示中の並びが変わるため、添字ではなく予定と区間で識別する */}
+              {visibility.projects.map(e => {
                 const barColor = e.project.statusColor ?? '#9CA3AF'
                 const cfg = { bg: barColor + '18', bar: barColor, text: barColor }
                 const colW = 100 / 7
@@ -904,7 +997,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 return (
                   <button
-                    key={`c-${i}`}
+                    key={`c-${e.project.id}-${e.week}-${e.day}`}
                     onClick={() => onEventClick(e.project)}
                     style={{
                       position: 'absolute', left, top, width,
@@ -926,8 +1019,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   </button>
                 )
               })}
-              {packed.milestones.map((e, i) => {
-                if (!visibility.milestone[i]) return null
+              {visibility.milestones.map(e => {
                 const barColor = e.project?.statusColor ?? '#64748B'
                 const label = formatMilestoneLabel(e.milestone, t)
                 const colW = 100 / 7
@@ -937,7 +1029,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 return (
                   <MilestoneDotText
-                    key={`m-${i}`}
+                    key={`m-${e.milestone.id}-${e.week}-${e.day}`}
                     label={label}
                     color={barColor}
                     completed={e.milestone.completed}
@@ -946,8 +1038,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                   />
                 )
               })}
-              {packed.gcal.map((e, i) => {
-                if (!visibility.gcal[i]) return null
+              {visibility.gcal.map(e => {
                 const colW = 100 / 7
                 const left = `calc(${e.day * colW}% + 4px)`
                 const width = `calc(${e.span * colW}% - 8px)`
@@ -955,7 +1046,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const top = `calc(${e.week} / 6 * 100% + ${topOffset}px)`
                 const el = (
                   <div
-                    key={`g-${i}`}
+                    key={`g-${e.id}-${e.week}-${e.day}-${e.row}`}
                     style={{
                       position: 'absolute', left, top, width,
                       height: EVENT_H, borderRadius: 5,
@@ -975,7 +1066,7 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 if (e.htmlLink) {
                   return (
                     <a
-                      key={`g-${i}`}
+                      key={`g-${e.id}-${e.week}-${e.day}-${e.row}`}
                       href={e.htmlLink}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -1008,9 +1099,16 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                 const day = Number(dayStr)
                 const colW = 100 / 7
                 const topOffset = DATE_AREA + (maxRows - 1) * (EVENT_H + EVENT_GAP)
+                const moreLabel = t('{count} more', { count: names.length })
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={`more-${key}`}
+                    className="hover-bg"
+                    aria-haspopup="dialog"
+                    aria-expanded={openDay?.week === week && openDay.day === day}
+                    aria-label={`${formatDateLabel(flatCells[week * 7 + day]!.fullDate, t)} ${moreLabel}`}
+                    onClick={e2 => openDayEvents(week, day, e2.currentTarget)}
                     style={{
                       position: 'absolute',
                       left: `calc(${day * colW}% + 4px)`,
@@ -1018,20 +1116,33 @@ const CalendarGrid = ({ year, month, weekStartsOn = 'sunday', events, gcalEvents
                       width: `calc(${colW}% - 8px)`,
                       height: EVENT_H, padding: '0 4px',
                       display: 'flex', alignItems: 'center',
+                      border: 'none', borderRadius: 5, background: 'transparent', textAlign: 'left',
+                      fontFamily: 'inherit', cursor: 'pointer',
                       fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-3)',
                       whiteSpace: 'nowrap', pointerEvents: 'auto',
                     }}
                     title={names.join('\n')}
                     onMouseDown={e2 => e2.stopPropagation()}
                   >
-                    {t('{count} more', { count: names.length })}
-                  </div>
+                    {moreLabel}
+                  </button>
                 )
               })}
             </>
           )}
         </div>
       </div>
+
+      {/* portal でも React のイベントは親へ伝わるため、日付選択のハンドラを持つグリッドの外に置く */}
+      {openDay && openDayItems.length > 0 && (
+        <DayEventsPopover
+          title={formatDateLabel(flatCells[openDay.week * 7 + openDay.day]!.fullDate, t)}
+          items={openDayItems}
+          anchorRect={openDay.anchorRect}
+          portalHost={openDay.portalHost}
+          onClose={closeDay}
+        />
+      )}
     </div>
   )
 }
@@ -2220,7 +2331,8 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     setWeekStartsOn(me.calendarWeekStart)
     writeStoredCalendarWeekStart(me.calendarWeekStart)
   }, [me?.calendarWeekStart, weekStartError])
-  const { isAdmin: canCreateProject } = useWorkspacePermissions()
+  const { isAdmin: canCreateProject, isMember: canCreateMilestone } = useWorkspacePermissions()
+  const canCreateOnDate = canCreateProject || canCreateMilestone
   const projectLabel = useProjectLabel()
   const [year, setYear] = React.useState(today.getFullYear())
   const [month, setMonth] = React.useState(today.getMonth())
@@ -2240,14 +2352,27 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     setCalView(v)
     localStorage.setItem(STORAGE_KEYS.calendar_view, v)
   }, [])
-  const [createDates, setCreateDates] = React.useState<{ start: string; end: string } | null>(null)
-  const showCreate = createDates !== null
-  const openCreate = (start: string, end: string) => setCreateDates({ start, end })
-  const openCreateForDate = React.useCallback((date: Date) => {
+  const [creating, setCreating] = React.useState<{ kind: CreateKind; switchable: boolean; draft: CreateDraft } | null>(null)
+  const openCreateProject = () => {
+    const iso = formatISO(new Date())
+    setCreating({ kind: 'project', switchable: false, draft: { title: '', description: '', startDate: iso, endDate: iso } })
+  }
+  /** 日付からの作成。プロジェクトは admin 以上、マイルストーンは member 以上なので、作れるものだけを出す */
+  const openCreateOnDates = (start: string, end: string) => {
+    if (!canCreateOnDate) return
+    setCreating({
+      kind: canCreateProject ? 'project' : 'milestone',
+      switchable: canCreateProject && canCreateMilestone,
+      draft: { title: '', description: '', startDate: start, endDate: end },
+    })
+  }
+  const openCreateForDate = (date: Date) => {
     const iso = formatISO(date)
-    openCreate(iso, iso)
-  }, [])
-  const closeCreate = () => setCreateDates(null)
+    openCreateOnDates(iso, iso)
+  }
+  const closeCreate = () => setCreating(null)
+  const switchCreateTo = (kind: CreateKind) =>
+    creating?.switchable ? (draft: CreateDraft) => setCreating({ kind, switchable: true, draft }) : undefined
   const [filterOpen, setFilterOpen] = React.useState(false)
   const [statusFilter, setStatusFilter] = React.useState<string[]>(() => {
     if (typeof window === 'undefined') return []
@@ -2266,7 +2391,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
     localStorage.setItem(STORAGE_KEYS.calendar_member_filter, JSON.stringify(v))
   }
   const filterBtnRef = React.useRef<HTMLDivElement>(null)
-  const { data: projects = [], isLoading } = useQuery<ProjectDto[]>({
+  const { data: projects = [], isLoading, isError: projectsError } = useQuery<ProjectDto[]>({
     queryKey: ['projects'],
     queryFn: () => fetchWithAuth('/api/projects').then(r => r.json()),
   })
@@ -2316,7 +2441,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   })
 
   const { data: milestonesRaw = [], isError: milestonesError } = useQuery<WorkspaceMilestoneDto[]>({
-    queryKey: ['milestones'],
+    queryKey: WORKSPACE_MILESTONES_QUERY_KEY,
     queryFn: async () => {
       const res = await fetchWithAuth('/api/milestones')
       if (!res.ok) throw new Error(t('Could not load milestones'))
@@ -2433,9 +2558,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   useCommand('ctx.filter', () => setFilterOpen(o => !o))
   useCommand('ctx.create', () => {
     if (!canCreateProject) return
-    // クリック導線（ツールバーの新規ボタン）と同じローカル日付を使う（toISOString は UTC でズレる）
-    const iso = formatISO(new Date())
-    openCreate(iso, iso)
+    openCreateProject()
   })
 
   const isCurrentPeriod = calView === 'week'
@@ -2451,21 +2574,34 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
 
   const periodLabel = calView === 'week' ? formatWeekRange(weekStart, t) : formatYM(year, month, t)
 
+  const createMilestoneModal = creating?.kind === 'milestone' && (
+    <CreateMilestoneOnDateModal
+      projects={projects}
+      projectsLoading={isLoading}
+      projectsError={projectsError}
+      initialDraft={creating.draft}
+      onSwitchToProject={switchCreateTo('project')}
+      onClose={closeCreate}
+      onCreated={() => toast.success(t('Milestone created'))}
+    />
+  )
+
   // ── Mobile layout ──────────────────────────────────────────────
   if (isMobile) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: 'var(--bg)', paddingBottom: 'var(--mobile-nav-h)' }}>
-        {showCreate && createDates && (
+        {creating?.kind === 'project' && (
           <CreateProjectSheet
             onClose={closeCreate}
             onCreated={() => {
               closeCreate()
               void queryClient.invalidateQueries({ queryKey: chatQueryKeys.projectChannels })
             }}
-            initialStartDate={createDates.start}
-            initialEndDate={createDates.end}
+            initialDraft={creating.draft}
+            onSwitchToMilestone={switchCreateTo('milestone')}
           />
         )}
+        {createMilestoneModal}
         <MobileHeader
           title={t('Calendar')}
           right={
@@ -2532,7 +2668,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             onSelectDate={setSelectedDate}
             onProjectClick={openPanel}
             onMonthStep={shiftMonth}
-            {...(canCreateProject ? { onCreateDate: openCreateForDate } : {})}
+            {...(canCreateOnDate ? { onCreateDate: openCreateForDate } : {})}
           />
         )}
         {calView === 'week' && (
@@ -2552,7 +2688,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
               projectMap={projectMap}
               onProjectClick={openPanel}
               isLoading={isLoading}
-              {...(canCreateProject ? { onCreateDate: openCreateForDate } : {})}
+              {...(canCreateOnDate ? { onCreateDate: openCreateForDate } : {})}
             />
           </>
         )}
@@ -2574,17 +2710,18 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
   // ── PC layout ──────────────────────────────────────────────────
   return (
     <div ref={pcPageRef} style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, padding: '12px 24px 20px', overflow: 'hidden' }}>
-      {showCreate && createDates && (
+      {creating?.kind === 'project' && (
         <CreateProjectModal
           onClose={closeCreate}
           onCreated={(p) => {
             queryClient.setQueryData<ProjectDto[]>(['projects'], prev => [...(prev ?? []), p])
             closeCreate()
           }}
-          initialStartDate={createDates.start}
-          initialEndDate={createDates.end}
+          initialDraft={creating.draft}
+            onSwitchToMilestone={switchCreateTo('milestone')}
         />
       )}
+      {createMilestoneModal}
       {/* Toolbar */}
       <PageToolbar
         inset
@@ -2669,7 +2806,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             </div>
             <button className="btn btn-primary" disabled={!canCreateProject}
               title={canCreateProject ? undefined : t('Creating a {label} requires an admin or owner', { label: projectLabel })}
-              onClick={() => { const iso = formatISO(new Date()); openCreate(iso, iso) }}>
+              onClick={openCreateProject}>
               <Icon name="plus" size={13} /> {t('New {label}', { label: projectLabel })}
             </button>
           </>
@@ -2701,7 +2838,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             timedEvents={gcalTimedEvents}
             onEventClick={openPanel}
             onMilestoneClick={openMilestoneProject}
-            onDateSelect={openCreate}
+            onDateSelect={openCreateOnDates}
             isLoading={isLoading}
           />
         ) : calView === 'timeline' ? (
@@ -2725,7 +2862,7 @@ export const PageCalendar = ({ openPanel, isMobile = false }: PageCalendarProps)
             milestoneEvents={milestoneEvents}
             onEventClick={openPanel}
             onMilestoneClick={openMilestoneProject}
-            onDateSelect={openCreate}
+            onDateSelect={openCreateOnDates}
             isLoading={isLoading}
           />
         )}

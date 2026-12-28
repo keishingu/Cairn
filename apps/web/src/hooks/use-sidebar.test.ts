@@ -54,7 +54,7 @@ const STUB_PROJECTS: ProjectDto[] = [
     coverPhotoIdx: 1,
     coverPhotoUrl: null,
     location: null,
-    placeId: null,
+    placeId: null, tags: [],
   },
 ]
 
@@ -72,6 +72,7 @@ const STUB_ME: CurrentUserDto = {
   accentId: 'emerald',
   locale: 'system',
   calendarWeekStart: 'sunday',
+  milestoneReminderMinutes: 30,
 }
 
 describe('useSidebar data hooks', () => {

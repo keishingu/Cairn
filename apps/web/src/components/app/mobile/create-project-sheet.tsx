@@ -9,7 +9,9 @@ import type { WorkspaceMemberDto } from '@/app/api/workspaces/members/route'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import { LocationInput } from '../location-input'
 import { useT } from '@/components/locale-provider'
+import { ProjectTagPicker } from '../project-tag-picker'
 import { MobileFormSheet } from './form-sheet'
+import { CreateKindSwitch, type CreateDraft } from '../pages/create-kind-switch'
 import { DateRangePicker } from './date-range-sheet'
 
 async function createProject(body: {
@@ -22,6 +24,7 @@ async function createProject(body: {
   placeId?: string | undefined
   placePhotoName?: string | undefined
   memberUserIds?: string[] | undefined
+  tagIds?: string[] | undefined
 }, t: (message: string, values?: Record<string, string | number>) => string): Promise<ProjectDto> {
   const res = await fetchWithAuth('/api/projects', {
     method: 'POST',
@@ -54,24 +57,26 @@ const inputErrorStyle: React.CSSProperties = {
 interface CreateProjectSheetProps {
   onClose: () => void
   onCreated: (project: ProjectDto) => void
-  initialStartDate?: string
-  initialEndDate?: string
+  initialDraft?: CreateDraft
+  /** 渡すと、マイルストーン作成への切り替えを出す */
+  onSwitchToMilestone?: ((draft: CreateDraft) => void) | undefined
 }
 
-export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', initialEndDate = '' }: CreateProjectSheetProps) {
+export function CreateProjectSheet({ onClose, onCreated, initialDraft, onSwitchToMilestone }: CreateProjectSheetProps) {
   const t = useT()
   const queryClient = useQueryClient()
   const { data: workspaceMembers = [] } = useQuery({ queryKey: ['workspace-members', 'active'], queryFn: fetchWorkspaceMembers })
 
-  const [title, setTitle] = React.useState('')
-  const [description, setDescription] = React.useState('')
-  const [startDate, setStartDate] = React.useState(initialStartDate)
-  const [endDate, setEndDate] = React.useState(initialEndDate)
+  const [title, setTitle] = React.useState(initialDraft?.title ?? '')
+  const [description, setDescription] = React.useState(initialDraft?.description ?? '')
+  const [startDate, setStartDate] = React.useState(initialDraft?.startDate ?? '')
+  const [endDate, setEndDate] = React.useState(initialDraft?.endDate ?? '')
   const [location, setLocation] = React.useState('')
   const [placeId, setPlaceId] = React.useState('')
   const [placePhotos, setPlacePhotos] = React.useState<PlacePhoto[]>([])
   const [selectedPhotoName, setSelectedPhotoName] = React.useState<string | null>(null)
   const [memberUserIds, setMemberUserIds] = React.useState<string[]>([])
+  const [tagIds, setTagIds] = React.useState<string[]>([])
   const [photosLoading, setPhotosLoading] = React.useState(false)
   const [titleError, setTitleError] = React.useState('')
   const [endDateError, setEndDateError] = React.useState('')
@@ -118,6 +123,7 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
       placeId: placeId || undefined,
       placePhotoName: selectedPhotoName ?? undefined,
       memberUserIds: memberUserIds.length > 0 ? memberUserIds : undefined,
+      tagIds: tagIds.length > 0 ? tagIds : undefined,
     })
   }
 
@@ -133,6 +139,14 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
       isSubmitting={mutation.isPending}
       disableClose={mutation.isPending}
     >
+      {onSwitchToMilestone && (
+        <CreateKindSwitch
+          value="project"
+          disabled={mutation.isPending}
+          onChange={() => onSwitchToMilestone({ title, description, startDate, endDate })}
+        />
+      )}
+
       {/* Title */}
       <div>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -168,6 +182,15 @@ export function CreateProjectSheet({ onClose, onCreated, initialStartDate = '', 
           rows={3}
           style={{ ...inputStyle, height: 'auto', padding: '10px 12px', resize: 'none', lineHeight: 1.55 }}
         />
+      </div>
+
+      {/* Tags */}
+      <div>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--text-2)' }}>{t('Tags')}</span>
+          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-4)' }}>{tagIds.length > 0 ? t('{count} selected', { count: tagIds.length }) : t('Optional')}</span>
+        </div>
+        <ProjectTagPicker value={tagIds} onChange={setTagIds}/>
       </div>
 
       {/* Location */}

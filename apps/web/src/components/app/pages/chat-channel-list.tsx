@@ -52,15 +52,23 @@ export const ChatSidebarSection = ({ title, children, onAdd, sortMenu }: { title
 // ─── ChatSidebarCollapsibleSection ────────────────────────────────
 
 // アーカイブ済みのプロジェクト・チャンネルなど、通常は隠しておきたいセクション。
+// nested は親の行の下に置く小さい見出し（完了済みマイルストーン・アーカイブ済みスレッド）。
 // 既定で折りたたみ、開閉状態は localStorage に保存する。開いている会話を含むときは展開して見失わせない。
-const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS.chat_archived_collapsed, defaultCollapsed = true, containsActiveChannel = false, children }: {
+const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS.chat_archived_collapsed, defaultCollapsed = true, containsActiveChannel = false, nested = false, accessibleTitle, unreadBadgeCount = 0, isMobile = false, children }: {
   title: string
+  /** 見出しだけではどの親のものか分からないときの読み上げ名 */
+  accessibleTitle?: string
+  /** 中の会話の件数バッジの合計。畳んでいる間だけ見出しに出し、開いたら各行のバッジに任せる */
+  unreadBadgeCount?: number
+  nested?: boolean
+  isMobile?: boolean
   count: number
   storageKey?: string
   defaultCollapsed?: boolean
   containsActiveChannel?: boolean
   children: React.ReactNode
 }) => {
+  const t = useT()
   const [collapsed, setCollapsed] = React.useState(defaultCollapsed)
 
   React.useEffect(() => {
@@ -78,20 +86,32 @@ const ChatSidebarCollapsibleSection = ({ title, count, storageKey = STORAGE_KEYS
     return next
   })
 
+  const hiddenUnreadCount = collapsed ? unreadBadgeCount : 0
+
   return (
-    <div style={{ marginBottom: 10 }}>
+    <div style={{ marginBottom: nested ? 0 : 10 }}>
       <button
         onClick={toggle}
-        className="section-label"
+        aria-expanded={!collapsed}
+        aria-label={accessibleTitle ? `${accessibleTitle} ${count}${hiddenUnreadCount > 0 ? ` ${t('{count} unread', { count: hiddenUnreadCount })}` : ''}` : undefined}
+        className={nested ? 'hover-bg-card' : 'section-label'}
         style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: 4,
-          padding: '6px 10px',
+          width: '100%', display: 'flex', alignItems: 'center',
           background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+          // nested は山括弧と文字の位置を、子の行の「┗」と名前に揃える
+          ...(!nested ? { gap: 4, padding: '6px 10px' } : isMobile ? {
+            gap: 20, padding: '12px 16px 12px 28px', minHeight: 44,
+            color: 'var(--text-3)', fontSize: 'var(--fs-md)',
+          } : {
+            gap: 9, padding: '4px 10px 4px 29px', borderRadius: 6,
+            color: 'var(--text-3)', fontSize: 'var(--fs-sm)',
+          }),
         }}
       >
         <Icon name="chevRight" size={12} color="currentColor" style={{ transform: collapsed ? 'rotate(0deg)' : 'rotate(90deg)', transition: 'transform .12s' }}/>
         <span>{title}</span>
-        <span style={{ color: 'var(--text-4)', fontWeight: 600 }}>{count}</span>
+        <span style={{ color: 'var(--text-4)', fontWeight: 600, ...(nested ? { marginLeft: isMobile ? -14 : -3 } : {}) }}>{count}</span>
+        <UnreadBadge count={hiddenUnreadCount} size={isMobile ? 'md' : 'sm'} style={{ marginLeft: 'auto' }}/>
       </button>
       {!collapsed && <div>{children}</div>}
     </div>
@@ -118,29 +138,41 @@ export function formatChannelPeriod(start: string | null, end: string | null, st
   return undefined
 }
 
-export const ChatSidebarItem = ({ active, onClick, prefix, avatar, avatarUrl, dot, label, dateMeta, unread, directMessage = false, pinned = false, mobile, memberNames, memberCount, action }: {
+// 「…」を出した幅で名前が収まるかを測る。収まる名前の末尾まで薄くしないよう、はみ出すときだけフェードさせる
+const markTruncatedLabel = (event: React.SyntheticEvent<HTMLElement>) => {
+  const label = event.currentTarget.querySelector<HTMLElement>('.chat-sidebar-item-label')
+  if (label) label.dataset['truncated'] = String(label.scrollWidth > label.clientWidth)
+}
+
+export const ChatSidebarItem = ({ active, onClick, prefix, avatar, avatarUrl, dot, label, dateMeta, unread, directMessage = false, pinned = false, dimmed = false, mobile, memberNames, memberCount, action }: {
   active?: boolean; onClick?: () => void; prefix?: string
   avatar?: string; avatarUrl?: string; dot?: string; label: string; dateMeta?: string
   /** 未読件数。メンションのない新着は太字だけで示し、件数バッジは自分宛て（メンション・DM）だけに付ける */
   unread?: ChatUnreadCounts; directMessage?: boolean; mobile?: boolean
   /** ピン留め中。並び順に関係なく先頭に固定されている理由を示す */
   pinned?: boolean
+  /** 完了・アーカイブ済み。進行中の行と見分けられるよう文字色を落とす */
+  dimmed?: boolean
   memberNames?: string[]; memberCount?: number
   action?: React.ReactNode
 }) => {
   const t = useT()
   const unreadDisplay = unread ? chatUnreadDisplay(unread, { directMessage }) : null
   return (
-  <div className="chat-sidebar-item" style={{ position: 'relative' }}>
+  <div
+    className="chat-sidebar-item"
+    style={{ position: 'relative' }}
+    {...(action && !mobile ? { 'data-reveal-action': true, onMouseEnter: markTruncatedLabel, onFocus: markTruncatedLabel } : {})}
+  >
     <button onClick={onClick} style={{
       display: 'flex', alignItems: 'center', gap: 8, width: '100%',
-      padding: mobile ? `11px ${action ? 52 : 16}px 11px 16px` : `6px ${action ? 38 : 10}px 6px 10px`,
+      padding: mobile ? `11px ${action ? 52 : 16}px 11px 16px` : '6px var(--chat-item-action-space, 10px) 6px 10px',
       borderRadius: mobile ? 0 : 6,
       borderBottom: mobile ? '1px solid var(--divider)' : 'none',
       border: mobile ? undefined : 'none',
       background: active && !mobile ? 'var(--card-hover)' : 'transparent',
       // 新着は最大の太さに加えて文字色も一段明るくし、件数バッジがなくても一目で分かるようにする
-      color: active || unreadDisplay?.unread ? 'var(--text)' : 'var(--text-2)',
+      color: active || unreadDisplay?.unread ? 'var(--text)' : dimmed ? 'var(--text-3)' : 'var(--text-2)',
       fontSize: mobile ? 'var(--fs-xl)' : 'var(--fs-md)',
       fontWeight: unreadDisplay?.unread ? 600 : 400,
       cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
@@ -153,7 +185,7 @@ export const ChatSidebarItem = ({ active, onClick, prefix, avatar, avatarUrl, do
         </span>
       ) : prefix ? (
         mobile ? (
-          <span style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, background: 'var(--accent-soft)', color: 'var(--accent-text)', fontSize: 'var(--fs-2xl)' }}>{prefix}</span>
+          <span style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 8, background: dimmed ? 'var(--card-2)' : 'var(--accent-soft)', color: dimmed ? 'var(--text-3)' : 'var(--accent-text)', fontSize: 'var(--fs-2xl)' }}>{prefix}</span>
         ) : (
           <span style={{ fontSize: 'var(--fs-md)', color: 'var(--text-3)', width: 14, textAlign: 'center' }}>{prefix}</span>
         )
@@ -167,7 +199,7 @@ export const ChatSidebarItem = ({ active, onClick, prefix, avatar, avatarUrl, do
         </div>
       )}
       <span style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 6 }}>
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
+        <span className="chat-sidebar-item-label" style={{ minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap' }}>{label}</span>
         {pinned && (
           <span role="img" aria-label={t('Pinned')} title={t('Pinned')} style={{ flexShrink: 0, display: 'inline-flex', alignSelf: 'center', color: 'var(--text-4)' }}>
             <Icon name="pin" size={mobile ? 13 : 11}/>
@@ -368,6 +400,7 @@ const ProjectMilestoneItem = ({ channel, active, onSelectChannel, onEditMileston
         onClick={() => onSelectChannel(channel.channelId)}
         prefix="┗"
         label={channel.channelName}
+        dimmed={completed}
         {...(period ? { dateMeta: period } : {})}
         unread={channel}
         mobile={isMobile}
@@ -450,6 +483,7 @@ const WorkspaceThreadItem = ({ channel, active, onSelectChannel, isMobile, actio
       onClick={() => onSelectChannel(channel.id)}
       prefix="┗"
       label={name}
+      dimmed={channel.archived}
       unread={channel}
       mobile={isMobile}
       memberNames={channel.memberNames}
@@ -476,25 +510,6 @@ const ProjectChannelGroup = ({ general, activeMilestones, completedMilestones, c
   isMobile: boolean
 }) => {
   const t = useT()
-  const storageKey = chatCompletedMilestonesCollapsedKey(general.projectId)
-  const containsActiveChannel = completedMilestones.some(channel => channel.channelId === channelId)
-  const [collapsed, setCollapsed] = React.useState(true)
-
-  React.useEffect(() => {
-    if (containsActiveChannel) {
-      setCollapsed(false)
-      return
-    }
-    const saved = localStorage.getItem(storageKey)
-    if (saved !== null) setCollapsed(saved === 'true')
-  }, [containsActiveChannel, storageKey])
-
-  const toggle = () => setCollapsed(previous => {
-    const next = !previous
-    localStorage.setItem(storageKey, String(next))
-    return next
-  })
-
   const actions: SidebarMenuAction[] = []
   if (onTogglePin) {
     actions.push({
@@ -511,15 +526,6 @@ const ProjectChannelGroup = ({ general, activeMilestones, completedMilestones, c
       onSelect: () => onCreateMilestone({ id: general.projectId, title: general.projectTitle }),
     })
   }
-  if (completedMilestones.length > 0) {
-    actions.push({
-      label: t('Completed milestones: {state}', { state: collapsed ? t('Show') : t('Hide') }),
-      icon: collapsed ? 'eye' : 'eye-off',
-      onSelect: toggle,
-      restoreFocus: true,
-    })
-  }
-
   const period = formatChannelPeriod(general.startDate, general.endDate, general.startTime, general.endTime, t)
 
   return (
@@ -548,16 +554,29 @@ const ProjectChannelGroup = ({ general, activeMilestones, completedMilestones, c
           isMobile={isMobile}
         />
       ))}
-      {!collapsed && completedMilestones.map(channel => (
-        <ProjectMilestoneItem
-          key={channel.channelId}
-          channel={channel}
-          active={channelId === channel.channelId}
-          onSelectChannel={onSelectChannel}
-          {...(onSetMilestoneCompleted ? { onSetMilestoneCompleted } : {})}
+      {completedMilestones.length > 0 && (
+        <ChatSidebarCollapsibleSection
+          nested
+          title={t('Completed')}
+          accessibleTitle={t('Completed milestones in {name}', { name: general.projectTitle })}
+          count={completedMilestones.length}
+          unreadBadgeCount={completedMilestones.reduce((sum, channel) => sum + chatUnreadDisplay(channel).badgeCount, 0)}
+          storageKey={chatCompletedMilestonesCollapsedKey(general.projectId)}
+          containsActiveChannel={completedMilestones.some(channel => channel.channelId === channelId)}
           isMobile={isMobile}
-        />
-      ))}
+        >
+          {completedMilestones.map(channel => (
+            <ProjectMilestoneItem
+              key={channel.channelId}
+              channel={channel}
+              active={channelId === channel.channelId}
+              onSelectChannel={onSelectChannel}
+              {...(onSetMilestoneCompleted ? { onSetMilestoneCompleted } : {})}
+              isMobile={isMobile}
+            />
+          ))}
+        </ChatSidebarCollapsibleSection>
+      )}
     </>
   )
 }
@@ -689,35 +708,16 @@ const WorkspaceChannelGroup = ({ channel, threads, archivedThreads, channelId, o
   threadActions: (thread: WorkspaceChannelDto) => SidebarMenuAction[]
 }) => {
   const t = useT()
-  const storageKey = chatArchivedThreadsCollapsedKey(channel.id)
-  const containsActiveChannel = archivedThreads.some(thread => thread.id === channelId)
-  const [collapsed, setCollapsed] = React.useState(true)
-
-  React.useEffect(() => {
-    if (containsActiveChannel) {
-      setCollapsed(false)
-      return
-    }
-    const saved = localStorage.getItem(storageKey)
-    if (saved !== null) setCollapsed(saved === 'true')
-  }, [containsActiveChannel, storageKey])
-
-  const toggle = () => setCollapsed(previous => {
-    const next = !previous
-    localStorage.setItem(storageKey, String(next))
-    return next
-  })
-
-  const actions = [...channelActions]
-  if (archivedThreads.length > 0) {
-    actions.push({
-      label: t('Archived threads: {state}', { state: collapsed ? t('Show') : t('Hide') }),
-      icon: collapsed ? 'eye' : 'eye-off',
-      onSelect: toggle,
-      restoreFocus: true,
-    })
-  }
-
+  const renderThread = (thread: WorkspaceChannelDto) => (
+    <WorkspaceThreadItem
+      key={thread.id}
+      channel={thread}
+      active={channelId === thread.id}
+      onSelectChannel={onSelectChannel}
+      isMobile={isMobile}
+      actions={threadActions(thread)}
+    />
+  )
   return (
     <>
       <ChatSidebarItem
@@ -729,24 +729,28 @@ const WorkspaceChannelGroup = ({ channel, threads, archivedThreads, channelId, o
         mobile={isMobile}
         memberNames={channel.memberNames}
         memberCount={channel.memberCount}
-        action={actions.length > 0 ? (
+        action={channelActions.length > 0 ? (
           <SidebarCreateMenu
             ownerLabel={channel.name ?? t('Untitled channel')}
-            actions={actions}
+            actions={channelActions}
             isMobile={isMobile}
           />
         ) : undefined}
       />
-      {[...threads, ...(collapsed ? [] : archivedThreads)].map(thread => (
-        <WorkspaceThreadItem
-          key={thread.id}
-          channel={thread}
-          active={channelId === thread.id}
-          onSelectChannel={onSelectChannel}
+      {threads.map(renderThread)}
+      {archivedThreads.length > 0 && (
+        <ChatSidebarCollapsibleSection
+          nested
+          title={t('Archived')}
+          accessibleTitle={t('Archived threads in {name}', { name: channel.name ?? t('Untitled channel') })}
+          count={archivedThreads.length}
+          storageKey={chatArchivedThreadsCollapsedKey(channel.id)}
+          containsActiveChannel={archivedThreads.some(thread => thread.id === channelId)}
           isMobile={isMobile}
-          actions={threadActions(thread)}
-        />
-      ))}
+        >
+          {archivedThreads.map(renderThread)}
+        </ChatSidebarCollapsibleSection>
+      )}
     </>
   )
 }

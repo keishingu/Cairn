@@ -205,7 +205,14 @@ async function fetchChannelMessagesAround(channelId: string, messageId: string):
   return res.json()
 }
 
-async function fetchChannelInitialMessage(channelId: string): Promise<{ messageId: string | null }> {
+export interface ChannelReadPosition {
+  /** 開いたときに合わせる位置（既読境界の直後。自分の投稿も含む） */
+  messageId: string | null
+  /** 「ここから未読」の線を直前に出す、他人の最初の未読 */
+  firstUnreadMessageId: string | null
+}
+
+async function fetchChannelInitialMessage(channelId: string): Promise<ChannelReadPosition> {
   const res = await fetchWithAuth(`/api/channels/${channelId}/read`)
   if (!res.ok) throw new Error('既読位置の取得に失敗しました')
   return res.json()

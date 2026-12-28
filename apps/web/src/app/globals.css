@@ -252,8 +252,17 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 
 .app .chat-sidebar-item-action { opacity:0; pointer-events:none; transition:opacity .12s ease-out; }
 .app .chat-sidebar-item:hover > .chat-sidebar-item-action,
-.app .chat-sidebar-item:focus-within > .chat-sidebar-item-action,
+.app .chat-sidebar-item:has(:focus-visible) > .chat-sidebar-item-action,
+.app .chat-sidebar-item:has([aria-expanded="true"]) > .chat-sidebar-item-action,
 .app .chat-sidebar-item-action[data-always-visible="true"] { opacity:1; pointer-events:auto; }
+/* 「…」の場所は普段は空けず、出ている間だけ右を詰める。はみ出す名前は「…」の代わりに末尾をフェードさせる */
+.app .chat-sidebar-item-label { text-overflow:ellipsis; }
+.app .chat-sidebar-item[data-reveal-action]:hover,
+.app .chat-sidebar-item[data-reveal-action]:has(:focus-visible),
+.app .chat-sidebar-item[data-reveal-action]:has([aria-expanded="true"]) { --chat-item-action-space:30px; }
+.app .chat-sidebar-item[data-reveal-action]:hover .chat-sidebar-item-label[data-truncated="true"],
+.app .chat-sidebar-item[data-reveal-action]:has(:focus-visible) .chat-sidebar-item-label[data-truncated="true"],
+.app .chat-sidebar-item[data-reveal-action]:has([aria-expanded="true"]) .chat-sidebar-item-label[data-truncated="true"] { text-overflow:clip; mask-image:linear-gradient(to right, #000 calc(100% - 10px), transparent); }
 
 .app .chat-detail-row-action { opacity:0; pointer-events:none; transition:opacity .12s ease-out; }
 .app .chat-detail-row:hover .chat-detail-row-action,
@@ -289,6 +298,7 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 
 @media (hover: none) {
   .app .chat-sidebar-item-action { opacity:1; pointer-events:auto; }
+  .app .chat-sidebar-item[data-reveal-action] { --chat-item-action-space:30px; }
   .app .chat-detail-row-action { opacity:1; pointer-events:auto; }
 }
 @media (prefers-reduced-motion: reduce) {

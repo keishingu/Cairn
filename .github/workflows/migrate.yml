@@ -50,6 +50,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 同時に開いていた PR 同士の重複は PR のチェックでは見つからないため、適用前にも確かめる
+      - name: Reject duplicate migration versions
+        run: bash supabase/checks/unique-migration-versions.sh
+
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:

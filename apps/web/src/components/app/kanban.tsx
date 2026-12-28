@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { Icon, AvatarStack } from './primitives'
+import { ProfileAttributeBadges } from './profile-attribute-badges'
 import type { ProjectDto } from '@/app/api/projects/route'
 import type { ProjectStatusDto } from '@/app/api/projects/statuses/route'
 import { useKanbanBoard } from '@/hooks/use-kanban-board'
@@ -58,6 +59,9 @@ const KanbanCard = ({ project, barColor, onClick, onDragStart, onDragEnd, draggi
       </div>
       {dateStr && (
         <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-3)', marginBottom: 10 }}>{dateStr}</div>
+      )}
+      {project.tags.length > 0 && (
+        <div style={{ marginBottom: 10 }}><ProfileAttributeBadges attributes={project.tags} compact/></div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <AvatarStack names={project.memberNames} size={20} max={4} />

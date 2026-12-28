@@ -49,6 +49,7 @@ import {
   useEnsureMessageLoaded,
   useLoadOlderChannelMessages,
   useMarkChannelRead,
+  type ChannelReadPosition,
   useRefreshChannelMessage,
   useSendChannelMessage,
   useToggleBookmark,
@@ -237,8 +238,13 @@ const REACTION_TOOLTIP_MAX_NAMES = 10
 const REACTION_TOOLTIP_MAX_WIDTH = 320
 // 10人分が折り返して収まる高さ。これより上に余白がなければ下に出す
 const REACTION_TOOLTIP_MIN_SPACE_ABOVE = 120
+// PC でメッセージ欄がこの幅以上なら、リアクションした人の名前をホバーなしで出す
+const REACTION_NAMES_MIN_THREAD_WIDTH = 640
+// 「他 1 人」は名前を出すのと幅が変わらないため、3人までは全員、4人以上は2人と残り人数を出す
+const REACTION_INLINE_ALL_NAMES_MAX = 3
+const REACTION_INLINE_ABBREVIATED_NAMES = 2
 
-export const ChatMessage = React.memo(function ChatMessage({ messageId, messageType, senderId, currentUserId, senderName, senderAvatarUrl, senderEmail, senderProfileAttributes = [], senderProjectRole, senderProjectRoleName, senderProjectRoleColor, senderProjectRoleLegacy, createdAt, isEdited, content, reactions, attachments, replyTo, bookmarked, linkedTasksKey = '', blocked, blocks, blocksRevision, cardMentionNames, senderApp, imported, onCardStale, onReact, onEdit, onDelete, onCheckboxToggle, onReply, onBookmark, onMakeTask, onAddToGallery, onJumpToMessage, onCopyLink, onImageClick, onBlock, onMoveToThread, onOpenSender, selection, mentionNames, compact, isMobile, focused, readOnly = false }: {
+export const ChatMessage = React.memo(function ChatMessage({ messageId, messageType, senderId, currentUserId, senderName, senderAvatarUrl, senderEmail, senderProfileAttributes = [], senderProjectRole, senderProjectRoleName, senderProjectRoleColor, senderProjectRoleLegacy, createdAt, isEdited, content, reactions, attachments, replyTo, bookmarked, linkedTasksKey = '', blocked, blocks, blocksRevision, cardMentionNames, senderApp, imported, onCardStale, onReact, onEdit, onDelete, onCheckboxToggle, onReply, onBookmark, onMakeTask, onAddToGallery, onJumpToMessage, onCopyLink, onImageClick, onBlock, onMoveToThread, onOpenSender, selection, mentionNames, compact, isMobile, showReactionNames = false, focused, readOnly = false }: {
   messageId: string
   messageType: MessageType
   senderId: string
@@ -294,6 +300,8 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
   mentionNames?: Map<string, string>
   compact?: boolean
   isMobile?: boolean
+  /** メッセージ欄に十分な幅があるとき、リアクションした人の名前をチップ内に出す */
+  showReactionNames?: boolean
   focused?: boolean
   /** 閲覧のみ（viewer）。返信・リアクション・タスク化などの書き込み操作を出さない（API も拒否する） */
   readOnly?: boolean
@@ -731,10 +739,16 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
           )
         })()}
         {(!readOnly || reactions.length > 0) && <div style={{ marginTop: 6, display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-          {reactions.map((r, i) => (
-            <span key={i} style={{ position: 'relative', display: 'inline-flex' }}
+          {reactions.map((r, i) => {
+            const inlineNames = showReactionNames && !isMobile ? r.userNames.slice(0, r.count <= REACTION_INLINE_ALL_NAMES_MAX ? REACTION_INLINE_ALL_NAMES_MAX : REACTION_INLINE_ABBREVIATED_NAMES) : []
+            const hiddenCount = r.count - inlineNames.length
+            return (
+            <span key={i} style={{ position: 'relative', display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}
               onMouseEnter={e => {
                 if (isMobile) return
+                // 全員の名前が省略なしで見えていれば、同じ内容のツールチップで本文を隠さない
+                const namesEl = e.currentTarget.querySelector('[data-reaction-names]')
+                if (namesEl && hiddenCount <= 0 && namesEl.scrollWidth <= namesEl.clientWidth) return
                 const rect = e.currentTarget.getBoundingClientRect()
                 // 右端に近ければボタンの右端に揃えて左へ広げ、上に余白がなければ下に出す（幅が潰れて縦長になったり画面外へ出たりしないように）
                 const horizontal = rect.left + REACTION_TOOLTIP_MAX_WIDTH + 8 <= window.innerWidth
@@ -755,7 +769,17 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
                 color: r.mine ? 'var(--accent-text)' : 'var(--text-2)',
                 display: 'inline-flex', alignItems: 'center', gap: 3,
                 cursor: readOnly ? 'default' : 'pointer', fontFamily: 'inherit',
-              }}>{r.emoji} {r.count}</button>
+                minWidth: 0, whiteSpace: 'nowrap',
+              }}>
+                {r.emoji} {r.count}
+                {inlineNames.length > 0 && (
+                  <span style={{ display: 'inline-flex', minWidth: 0, marginLeft: 2, fontWeight: 500 }}>
+                    {/* 長い名前は省略しても、残り人数は必ず見せる */}
+                    <span data-reaction-names style={{ minWidth: 0, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis' }}>{inlineNames.join(t(', '))}</span>
+                    {hiddenCount > 0 && <span style={{ flexShrink: 0, whiteSpace: 'pre' }}>{t(', ')}{t('{count} more people', { count: hiddenCount })}</span>}
+                  </span>
+                )}
+              </button>
               {/* PCはホバーで抜粋、全員はPC・モバイルWebともメッセージの「…」メニューから表示 */}
               {!isMobile && hoveredReaction?.index === i && r.userNames.length > 0 && (
                 <span style={{
@@ -770,7 +794,8 @@ export const ChatMessage = React.memo(function ChatMessage({ messageId, messageT
                 </span>
               )}
             </span>
-          ))}
+            )
+          })}
           {!readOnly && (
             <button ref={addBtnRef} onClick={() => setShowPicker(p => !p)} style={{
               width: compact ? 22 : 24, height: compact ? 22 : 24, borderRadius: 12,
@@ -1605,6 +1630,17 @@ function useMessageTimelineScroll({
   return { scrollRef, handleMessageScroll, showScrollToLatest: !isAtLatest, scrollToLatest }
 }
 
+const UnreadDivider = () => {
+  const t = useT()
+  return (
+    <div data-unread-divider role="separator" aria-label={t('Unread from here')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', color: 'var(--accent-text)', fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
+      <span style={{ flex: 1, height: 1, background: 'var(--accent)' }} />
+      {t('Unread from here')}
+      <span style={{ flex: 1, height: 1, background: 'var(--accent)' }} />
+    </div>
+  )
+}
+
 // ─── ChatThread ───────────────────────────────────────────────────
 
 export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, isMobile, targetMessage, initialUnreadPosition = false, onMoveToThread, moveSelection, onMessageNotInChannel, onOpenMember }: {
@@ -1652,6 +1688,8 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   const [jumpMessageId, setJumpMessageId] = React.useState<string | null>(null)
   const [showLatestMessages, setShowLatestMessages] = React.useState(false)
   const [initialPositioned, setInitialPositioned] = React.useState(false)
+  // 開くとすぐ既読になり、取り直すと未読なしになるため、開いた時点の既読位置を表示中は固定する
+  const [openedReadPosition, setOpenedReadPosition] = React.useState<ChannelReadPosition | null>(null)
   const pendingDraftRef = React.useRef('')
   const queryClient = useQueryClient()
   const { mutateAsync: blockChatUser } = useBlockChatUser()
@@ -1728,14 +1766,15 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   // 表示中のチャットだけ channel トピックを購読する（画面外のチャンネルは user トピックで届く）
   useRealtimeChannel(channelId)
   const latestMessagesQuery = useChannelMessages(channelId)
-  const initialMessageQuery = useChannelInitialMessage(initialUnreadPosition ? channelId : null)
+  const initialMessageQuery = useChannelInitialMessage(channelId)
+  const readPosition = openedReadPosition ?? initialMessageQuery.data
   const latestMessages = latestMessagesQuery.data ?? EMPTY_MESSAGES
-  const initialPositionReady = !initialUnreadPosition
-    || !!targetMessage
+  // 既読位置の取得より先に既読化すると「ここから未読」の線を出せないため、未読位置から開かない場合も待つ
+  const initialPositionReady = !!openedReadPosition
     || (initialMessageQuery.isFetched && !initialMessageQuery.isFetching)
   const requestedMessageId = !initialUnreadPosition || showLatestMessages
     ? null
-    : jumpMessageId ?? targetMessage?.id ?? initialMessageQuery.data?.messageId ?? null
+    : jumpMessageId ?? targetMessage?.id ?? readPosition?.messageId ?? null
   const needsHistory = !!requestedMessageId
     && latestMessagesQuery.isSuccess
     && !latestMessages.some(message => message.id === requestedMessageId)
@@ -1754,7 +1793,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     || !initialPositionReady
     || (isHistoryView && historyMessagesQuery.isLoading)
   const isError = latestMessagesQuery.isError
-    || (initialUnreadPosition && !targetMessage && initialMessageQuery.isError)
+    || (initialUnreadPosition && !targetMessage && !openedReadPosition && initialMessageQuery.isError)
     || historyMessagesQuery.isError
   const messagesError = latestMessagesQuery.error
   const { data: nudges = EMPTY_LIST, isError: nudgesError } = useAiNudges(channelId)
@@ -1806,6 +1845,18 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     loadOlder,
     initialPositioned,
   })
+
+  // 画面幅ではなくメッセージ欄の幅で決める（一覧や詳細パネルの幅を変えると、同じ画面幅でも余白が変わるため）
+  const [showReactionNames, setShowReactionNames] = React.useState(false)
+  React.useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (isMobile || !el || typeof ResizeObserver === 'undefined') return
+    const update = () => setShowReactionNames(el.clientWidth >= REACTION_NAMES_MIN_THREAD_WIDTH)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isMobile, scrollRef])
 
   const handleScrollToLatest = React.useCallback(() => {
     if (isHistoryView) {
@@ -1867,7 +1918,9 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     if (requestedMessageId) {
       const target = el.querySelector<HTMLElement>(`[data-message-id="${requestedMessageId}"]`)
       if (target) {
-        target.scrollIntoView({ block: 'start' })
+        const divider = target.previousElementSibling
+        const start = divider?.hasAttribute('data-unread-divider') ? divider : target
+        start.scrollIntoView({ block: 'start' })
       } else if (isHistoryView) {
         return
       } else {
@@ -1879,6 +1932,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     }
 
     setInitialPositioned(true)
+    setOpenedReadPosition(initialMessageQuery.data ?? { messageId: null, firstUnreadMessageId: null })
     const latestMessageId = latestMessages[latestMessages.length - 1]?.id
     if (!latestMessageId || latestMessageId.startsWith('optimistic-')) return
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
@@ -1890,6 +1944,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
   }, [
     channelId,
     initialPositioned,
+    initialMessageQuery.data,
     isError,
     isHistoryView,
     isLoading,
@@ -2151,6 +2206,7 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
     setJumpMessageId(null)
     setShowLatestMessages(false)
     setInitialPositioned(false)
+    setOpenedReadPosition(null)
     lastReadMessageIdRef.current = null
     pendingInitialReadRef.current = false
   }, [channelId])
@@ -2590,8 +2646,9 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
               onComplete={() => void handleCompleteNudgeTask(item.nudge)}
             />
           ) : (
+            <React.Fragment key={item.message.id}>
+            {item.message.id === readPosition?.firstUnreadMessageId && <UnreadDivider />}
             <ChatMessage
-              key={item.message.id}
               messageId={item.message.id}
               messageType={item.message.messageType}
               senderId={item.message.senderId}
@@ -2642,10 +2699,17 @@ export const ChatThread = ({ channelId, channelName, isPrivate, isDm, compact, i
               mentionNames={mentionNames}
               {...(compact ? { compact: true } : {})}
               {...(isMobile ? { isMobile: true } : {})}
+              {...(showReactionNames ? { showReactionNames: true } : {})}
               {...(readOnly ? { readOnly: true } : {})}
             />
+            </React.Fragment>
           ))}
           </>
+        )}
+        {!isLoading && !isError && initialMessageQuery.isLoadingError && (
+          <div role="alert" style={{ margin: '8px 16px', color: 'var(--red-text)', fontSize: 'var(--fs-sm)' }}>
+            {t('Could not load the unread position.')}
+          </div>
         )}
         {(nudgesError || nudgeActionError) && (
           <div role="alert" style={{ margin: '8px 16px', color: 'var(--red-text)', fontSize: 'var(--fs-sm)' }}>

@@ -9,23 +9,9 @@ import type { WorkspaceMemberDto } from '@/app/api/workspaces/members/route'
 import { LocationInput } from '../location-input'
 import type { PlacePhoto } from '@/app/api/places/photos/route'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
+import { ProjectTagPicker } from '../project-tag-picker'
 import { useT } from '@/components/locale-provider'
-
-// ─── Tag presets ──────────────────────────────────────────────────
-const TAG_PRESETS = [
-  { id: 't1',  name: 'Traverse',         color: 'var(--blue)' },
-  { id: 't2',  name: 'Day hike',       color: 'var(--emerald)' },
-  { id: 't3',  name: 'Snow mountain',         color: 'var(--violet)' },
-  { id: 't4',  name: 'Stream climb',       color: 'var(--blue)' },
-  { id: 't5',  name: 'Climbing', color: 'var(--amber)' },
-  { id: 't6',  name: 'Tent stay',     color: 'var(--rose)' },
-  { id: 't7',  name: 'Training camp',         color: 'var(--violet)' },
-  { id: 't8',  name: 'Workshop',       color: 'var(--amber)' },
-  { id: 't9',  name: 'Beginner friendly',   color: 'var(--emerald)' },
-  { id: 't10', name: 'Alumni meetup',       color: 'var(--text-3)' },
-  { id: 't11', name: 'Gear upgrade',     color: 'var(--text-3)' },
-  { id: 't12', name: 'Hazard: high',   color: 'var(--red)' },
-] as const
+import { CreateKindSwitch, type CreateDraft } from './create-kind-switch'
 
 // ─── Status chip selector ─────────────────────────────────────────
 interface StatusChipSelectorProps {
@@ -139,65 +125,6 @@ const CoverPicker = ({ onPhotoNameChange, placePhotos, selectedPhotoName }: Cove
   )
 }
 
-// ─── Tag picker ───────────────────────────────────────────────────
-interface TagPreset {
-  id: string
-  name: string
-  color: string
-}
-
-interface TagPickerProps {
-  value: string[]
-  onChange: (v: string[]) => void
-  available?: readonly TagPreset[]
-}
-
-const TagPicker = ({ value, onChange, available = TAG_PRESETS }: TagPickerProps) => {
-  const t = useT()
-  const [open, setOpen] = React.useState(false)
-  const selectedTags = available.filter(tag => value.includes(tag.id))
-  const unselected   = available.filter(tag => !value.includes(tag.id))
-  return (
-    <div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 36, padding: '5px 6px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--card)' }}>
-        {selectedTags.length === 0 && (
-          <span style={{ padding: '5px 6px', fontSize: 'var(--fs-sm)', color: 'var(--text-4)' }}>{t('Select tags (optional)')}</span>
-        )}
-        {selectedTags.map(tag => (
-          <span key={tag.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 4px 3px 8px', borderRadius: 999, background: 'var(--card-2)', border: '1px solid var(--border)', fontSize: 'var(--fs-sm)', fontWeight: 600, color: 'var(--text-2)' }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: tag.color }}/>
-            {t(tag.name)}
-            <button type="button" onClick={() => onChange(value.filter(id => id !== tag.id))} style={{ width: 16, height: 16, borderRadius: '50%', border: 'none', background: 'transparent', color: 'var(--text-3)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>
-              <Icon name="close" size={10} strokeWidth={2.5}/>
-            </button>
-          </span>
-        ))}
-        <button type="button" onClick={() => setOpen(o => !o)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 999, background: open ? 'var(--accent-soft)' : 'transparent', border: `1px dashed ${open ? 'var(--accent)' : 'var(--border-2)'}`, color: open ? 'var(--accent-text)' : 'var(--text-3)', fontSize: 'var(--fs-sm)', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>
-          <Icon name="plus" size={11} strokeWidth={2.5}/> {t('Add')}
-        </button>
-      </div>
-      {open && (
-        <div style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'var(--card)', border: '1px solid var(--border)', maxHeight: 140, overflow: 'auto' }}>
-          {unselected.length === 0 ? (
-            <div style={{ padding: '6px 4px', fontSize: 'var(--fs-sm)', color: 'var(--text-4)' }}>{t('All tags are selected')}</div>
-          ) : (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              {unselected.map(tag => (
-                <button key={tag.id} type="button" onClick={() => onChange([...value, tag.id])} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 9px', borderRadius: 999, background: 'var(--card-2)', border: '1px solid var(--border)', color: 'var(--text-2)', fontSize: 'var(--fs-sm)', fontWeight: 500, cursor: 'pointer', fontFamily: 'inherit' }}
-                  onMouseEnter={e => { const el = e.currentTarget as HTMLElement; el.style.background = 'var(--accent-soft)'; el.style.borderColor = 'var(--accent)'; el.style.color = 'var(--accent-text)' }}
-                  onMouseLeave={e => { const el = e.currentTarget as HTMLElement; el.style.background = 'var(--card-2)'; el.style.borderColor = 'var(--border)'; el.style.color = 'var(--text-2)' }}
-                >
-                  <span style={{ width: 6, height: 6, borderRadius: '50%', background: tag.color }}/>{t(tag.name)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 interface MemberPickerProps {
   members: WorkspaceMemberDto[]
   value: string[]
@@ -276,6 +203,7 @@ async function createProject(body: {
   placeId?: string | undefined
   placePhotoName?: string | undefined
   memberUserIds?: string[] | undefined
+  tagIds?: string[] | undefined
 }, t: (message: string, values?: Record<string, string | number>) => string): Promise<ProjectDto> {
   const res = await fetchWithAuth('/api/projects', {
     method: 'POST',
@@ -302,8 +230,9 @@ async function fetchWorkspaceMembers(): Promise<WorkspaceMemberDto[]> {
 export interface CreateProjectModalProps {
   onClose: () => void
   onCreated: (project: ProjectDto) => void
-  initialStartDate?: string
-  initialEndDate?: string
+  initialDraft?: CreateDraft
+  /** 渡すと、マイルストーン作成への切り替えを出す */
+  onSwitchToMilestone?: ((draft: CreateDraft) => void) | undefined
 }
 
 interface FormState {
@@ -312,14 +241,14 @@ interface FormState {
   status: string
   startDate: string
   endDate: string
-  tags: string[]
+  tagIds: string[]
   location: string
   placeId: string
   selectedPhotoName: string | null
   memberUserIds: string[]
 }
 
-export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initialEndDate }: CreateProjectModalProps) => {
+export const CreateProjectModal = ({ onClose, onCreated, initialDraft, onSwitchToMilestone }: CreateProjectModalProps) => {
   const t = useT()
   const { data: statuses = [] } = useQuery({ queryKey: ['project-statuses'], queryFn: fetchStatuses })
   const { data: workspaceMembers = [] } = useQuery({ queryKey: ['workspace-members', 'active'], queryFn: fetchWorkspaceMembers })
@@ -327,8 +256,8 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
   const [photosLoading, setPhotosLoading] = React.useState(false)
 
   const [form, setForm] = React.useState<FormState>({
-    title: '', description: '', status: '',
-    startDate: initialStartDate ?? '', endDate: initialEndDate ?? '', tags: [],
+    title: initialDraft?.title ?? '', description: initialDraft?.description ?? '', status: '',
+    startDate: initialDraft?.startDate ?? '', endDate: initialDraft?.endDate ?? '', tagIds: [],
     location: '', placeId: '', selectedPhotoName: null, memberUserIds: [],
   })
 
@@ -402,6 +331,7 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
       placeId: form.placeId || undefined,
       placePhotoName: form.selectedPhotoName ?? undefined,
       memberUserIds: form.memberUserIds.length > 0 ? form.memberUserIds : undefined,
+      tagIds: form.tagIds.length > 0 ? form.tagIds : undefined,
     })
   }
 
@@ -423,6 +353,13 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1.15fr) 360px' }}>
           {/* Left — basic info */}
           <div style={{ padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {onSwitchToMilestone && (
+              <CreateKindSwitch
+                value="project"
+                disabled={mutation.isPending}
+                onChange={() => onSwitchToMilestone({ title: form.title, description: form.description, startDate: form.startDate, endDate: form.endDate })}
+              />
+            )}
             <Field label={t('Project name')} required error={errors.title} hint={`${form.title.length}/60`} htmlFor="cpm-title">
               <input id="cpm-title" ref={titleRef}
                 value={form.title}
@@ -485,8 +422,8 @@ export const CreateProjectModal = ({ onClose, onCreated, initialStartDate, initi
               </Field>
             </div>
 
-            <Field label={t('Tags')} hint={t('{count} selected', { count: form.tags.length })}>
-              <TagPicker value={form.tags} onChange={v => set('tags', v)}/>
+            <Field label={t('Tags')} hint={form.tagIds.length > 0 ? t('{count} selected', { count: form.tagIds.length }) : t('Optional')}>
+              <ProjectTagPicker value={form.tagIds} onChange={v => set('tagIds', v)}/>
             </Field>
 
             <Field label={t('Members')} hint={form.memberUserIds.length > 0 ? t('{count} selected members', { count: form.memberUserIds.length }) : t('Optional')}>

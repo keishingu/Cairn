@@ -41,7 +41,7 @@ const PROJECTS: ProjectDto[] = [
     coverPhotoUrl: 'https://example.com/old.jpg',
     coverPhotoIdx: 0,
     location: null,
-    placeId: 'place-1',
+    placeId: 'place-1', tags: [],
   },
 ]
 

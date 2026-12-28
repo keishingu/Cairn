@@ -46,7 +46,7 @@ const PROJECT: ProjectDto = {
   coverPhotoIdx: 0,
   coverPhotoUrl: null,
   location: null,
-  placeId: null,
+  placeId: null, tags: [],
 }
 
 function makeMilestone(overrides: Partial<WorkspaceMilestoneDto>): WorkspaceMilestoneDto {
@@ -167,7 +167,7 @@ describe('formatMilestoneLabel の秒表記', () => {
 
 describe('packUnifiedAllDayRows', () => {
   const projectEvent = (day: number, span: number) => ({ project: PROJECT, week: 1, day, span, row: 0 })
-  const gcalEvent = (day: number, span: number) => ({ id: 'g', title: 'G', color: '#4285F4', htmlLink: null, week: 1, day, span, row: 0 })
+  const gcalEvent = (day: number, span: number) => ({ id: 'g', title: 'G', color: '#4285F4', htmlLink: null, startDate: '2026-06-10', endDate: '2026-06-10', week: 1, day, span, row: 0 })
   const milestoneEvent = (day: number, span = 1, startTime: string | null = null) => ({
     milestone: makeMilestone({ startTime }), project: PROJECT, week: 1, day, span, row: 0,
   })
@@ -223,6 +223,25 @@ describe('computeRowVisibility', () => {
 
     expect(result.visible).toEqual([true, false, false])
     expect(result.hiddenByDay.get('0-0')).toEqual(['b', 'c'])
+  })
+
+  test('隠れたのが1件だけの日は「+1」にせず、その日の区間だけ本体を表示する', () => {
+    // b は週全体にまたがり、1日だけ c と d であふれる
+    const result = computeRowVisibility([item(0, 0, 'a', 7), item(0, 1, 'b', 7), item(2, 2, 'c'), item(2, 3, 'd')], 2)
+
+    expect(result.visible).toEqual([true, false, false, false])
+    expect([...result.hiddenByDay]).toEqual([['0-2', ['b', 'c', 'd']]])
+    expect(result.segments).toEqual([
+      { index: 1, week: 0, day: 0, span: 2 },
+      { index: 1, week: 0, day: 3, span: 4 },
+    ])
+  })
+
+  test('上の行が空いていて下の行の1件だけが隠れる日も本体を表示する', () => {
+    const result = computeRowVisibility([item(0, 0, 'a'), item(0, 1, 'b'), item(0, 2, 'c', 3)], 2)
+
+    expect([...result.hiddenByDay.keys()]).toEqual(['0-0'])
+    expect(result.segments).toEqual([{ index: 2, week: 0, day: 1, span: 2 }])
   })
 
   test('rowsFittingInWeek は週行の高さから収まる行数を返し、最低1行を保証する', () => {

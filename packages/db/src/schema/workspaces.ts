@@ -44,6 +44,8 @@ export const profiles = pgTable(
     accentId: text('accent_id').notNull().default('emerald'),
     locale: text('locale').notNull().default('system'),
     calendarWeekStart: text('calendar_week_start').notNull().default('sunday'),
+    // 選択肢は @cairn/shared の MILESTONE_REMINDER_MINUTES と同じ。0 は通知しない
+    milestoneReminderMinutes: integer('milestone_reminder_minutes').notNull().default(30),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -58,6 +60,10 @@ export const profiles = pgTable(
     check(
       'profiles_calendar_week_start_check',
       sql`${t.calendarWeekStart} in ('sunday', 'monday')`,
+    ),
+    check(
+      'profiles_milestone_reminder_minutes_check',
+      sql`${t.milestoneReminderMinutes} in (0, 10, 30, 60, 1440)`,
     ),
   ],
 ).enableRLS()
@@ -210,9 +216,12 @@ export const tags = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    color: text('color'),
+    color: text('color').notNull().default('slate'),
   },
-  (t) => [unique().on(t.workspaceId, t.name)],
+  (t) => [
+    unique().on(t.workspaceId, t.name),
+    check('tags_color_check', sql`${t.color} in ('slate', 'blue', 'emerald', 'amber', 'violet', 'rose')`),
+  ],
 ).enableRLS()
 
 export const workspaceInvites = pgTable('workspace_invites', {

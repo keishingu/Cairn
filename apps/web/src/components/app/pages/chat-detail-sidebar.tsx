@@ -11,6 +11,7 @@ import { TaskDeleteDialog } from '../task-delete-dialog'
 import { TaskDetailPanel } from '../task-detail-panel'
 import { ImageLightbox, type LightboxImage } from '../image-lightbox'
 import { MarkdownContent } from '../markdown-content'
+import { ProfileAttributeBadges } from '../profile-attribute-badges'
 import { StatusDot } from '../status-dot'
 import { CreateTaskModal, type CreateTaskChannel } from './create-task-modal'
 import { useTasksByScope } from '@/hooks/use-project-tasks'
@@ -465,6 +466,8 @@ const ProjectOverview = ({ project, onJumpToMessage, isMobile }: { project: Proj
           <StatusChip name={project.statusName} color={project.statusColor ?? 'var(--text-3)'}/>
         </div>
       )}
+
+      <ProfileAttributeBadges attributes={project.tags}/>
 
       {project.description && <ExpandableDescription text={project.description}/>}
 

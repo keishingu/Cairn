@@ -34,6 +34,7 @@ const STUB_USER: CurrentUserDto = {
   accentId: 'emerald',
   locale: 'system',
   calendarWeekStart: 'sunday',
+  milestoneReminderMinutes: 30,
 }
 
 function jsonResponse(data: unknown, status = 200) {

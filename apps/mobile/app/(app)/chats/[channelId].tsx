@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   ChannelMessagesError,
   parseMentions,
+  useFirstUnreadMessage,
   useMarkChannelRead,
   useDeleteMessage,
   useEditMessage,
@@ -752,6 +753,8 @@ export default function ChatThreadScreen() {
     messagesQuery,
     !!channelId,
   )
+  const firstUnreadQuery = useFirstUnreadMessage(channelId ?? null)
+  const firstUnreadMessageId = firstUnreadQuery.data?.firstUnreadMessageId ?? null
   const markRead = useMarkChannelRead(channelId ?? '')
   const toggleReaction = useToggleMessageReaction(channelId ?? '')
   const editMessage = useEditMessage(channelId ?? '')
@@ -923,6 +926,11 @@ export default function ChatThreadScreen() {
     setSendError(translateRef.current('The message could not be found. It may have been deleted, or you may not have access.'))
     setJumpRequest(null)
   }, [historyUnavailable])
+  // メッセージ自体の取得に失敗しているときは、そちらのエラーだけを出す
+  const firstUnreadFailed = firstUnreadQuery.isError && messagesQuery.isSuccess
+  React.useEffect(() => {
+    if (firstUnreadFailed) setSendError(translateRef.current('Could not load the unread position.'))
+  }, [firstUnreadFailed])
   // 開いた画像と同じメッセージの画像だけをビューアで前後に移動できるようにする
   const previewImages = React.useMemo(
     () =>
@@ -1194,6 +1202,8 @@ export default function ChatThreadScreen() {
       messagesQuery.isFetching ||
       messagesQuery.isError ||
       messagesRead.stale ||
+      // 先に既読にすると「ここから未読」の位置が失われる
+      !firstUnreadQuery.isFetched ||
       // 過去のメッセージを見ている間は、まだ見ていない最新の発言まで既読にしない（Web と同じ）
       isHistoryView
     )
@@ -1210,7 +1220,7 @@ export default function ChatThreadScreen() {
         lastReadMessageIdRef.current = lastId
       },
     })
-  }, [channelId, messages, messagesQuery.isFetching, messagesQuery.isError, messagesRead.stale, isHistoryView, isFocused, isAppActive])
+  }, [channelId, messages, messagesQuery.isFetching, messagesQuery.isError, messagesRead.stale, firstUnreadQuery.isFetched, isHistoryView, isFocused, isAppActive])
 
   async function handleSend() {
     const content = serializeMentions(draft, mentionSelectionsRef.current).trim()
@@ -2084,7 +2094,7 @@ export default function ChatThreadScreen() {
               style={styles.messageList}
               data={listItems}
               inverted
-              extraData={highlightedMessageId}
+              extraData={`${highlightedMessageId}:${firstUnreadMessageId}`}
               onScrollToIndexFailed={handleScrollToIndexFailed}
               keyExtractor={(item) => `${item.kind}:${item.message.id}`}
               renderItem={({ item }) =>
@@ -2105,6 +2115,14 @@ export default function ChatThreadScreen() {
                     onCancel={() => offlineQueue.cancel(item.message.id)}
                   />
                 ) : (
+                  <>
+                  {item.message.id === firstUnreadMessageId && (
+                    <View accessible accessibilityLabel={t('Unread from here')} style={styles.unreadDivider}>
+                      <View style={[styles.unreadDividerLine, { backgroundColor: palette.accent }]} />
+                      <Text style={[styles.unreadDividerText, { color: palette.accentText }]}>{t('Unread from here')}</Text>
+                      <View style={[styles.unreadDividerLine, { backgroundColor: palette.accent }]} />
+                    </View>
+                  )}
                   <View
                     style={
                       item.message.id === highlightedMessageId
@@ -2137,6 +2155,7 @@ export default function ChatThreadScreen() {
                       />
                     </SwipeToReply>
                   </View>
+                  </>
                 )
               }
               contentContainerStyle={styles.list}
@@ -3046,6 +3065,9 @@ const styles = StyleSheet.create({
   composerArea: { borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 12 },
   messageListContainer: { flex: 1 },
   // 行の左右の余白まで含めて強調する
+  unreadDivider: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 8 },
+  unreadDividerLine: { flex: 1, height: 1 },
+  unreadDividerText: { fontSize: 12, fontWeight: '600' },
   highlightedMessage: { marginHorizontal: -16, paddingHorizontal: 16, borderRadius: 8 },
   latestButton: {
     position: 'absolute',

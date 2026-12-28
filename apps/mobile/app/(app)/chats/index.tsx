@@ -125,7 +125,7 @@ function ChannelItem({ channel, milestone = false, pinned = false, onOpenActions
         </Text>
       </View>
       <View style={styles.channelCopy}>
-        <Text style={[styles.channelName, unread.unread && styles.channelNameUnread, { color: unread.unread ? palette.text : palette.text2 }]} numberOfLines={1}>
+        <Text style={[styles.channelName, unread.unread && styles.channelNameUnread, { color: unread.unread ? palette.text : channel.milestoneCompleted ? palette.text3 : palette.text2 }]} numberOfLines={1}>
           {milestone ? channel.channelName : channel.projectTitle}
         </Text>
         {period && (
@@ -202,7 +202,7 @@ function WorkspaceChannelItem({
         )}
       </View>
       <Text
-        style={[styles.channelName, unread.unread && styles.channelNameUnread, styles.rowLabel, { color: unread.unread ? palette.text : palette.text2 }]}
+        style={[styles.channelName, unread.unread && styles.channelNameUnread, styles.rowLabel, { color: unread.unread ? palette.text : thread && channel.archived ? palette.text3 : palette.text2 }]}
         numberOfLines={1}
       >
         {channel.name ?? t('Untitled channel')}
@@ -258,9 +258,9 @@ function UnreadBadge({ count, palette }: { count: number; palette: ThemePalette 
 const NO_PINNED_PROJECTS: ReadonlySet<string> = new Set()
 
 type RowActionTarget =
-  | { type: 'project'; channel: ProjectChannelDto; completedCount: number }
+  | { type: 'project'; channel: ProjectChannelDto }
   | { type: 'milestone'; channel: ProjectChannelDto }
-  | { type: 'workspace'; channel: WorkspaceChannelDto; archivedThreadCount: number }
+  | { type: 'workspace'; channel: WorkspaceChannelDto }
 
 export default function ChatsScreen() {
   const t = useT()
@@ -444,7 +444,6 @@ export default function ChatsScreen() {
       else next.add(projectId)
       return next
     })
-    setRowActionTarget(null)
   }
 
   const toggleArchivedThreads = (channelId: string) => {
@@ -454,8 +453,18 @@ export default function ChatsScreen() {
       else next.add(channelId)
       return next
     })
-    setRowActionTarget(null)
   }
+
+  const renderThread = (thread: WorkspaceChannelDto) => (
+    <WorkspaceChannelItem
+      key={thread.id}
+      channel={thread}
+      thread
+      {...(canManageChildChats
+        ? { onOpenActions: () => setRowActionTarget({ type: 'workspace', channel: thread }) }
+        : {})}
+    />
+  )
 
   const openRenameChannel = (channel: WorkspaceChannelDto) => {
     setRenamingChannel(channel)
@@ -668,7 +677,6 @@ export default function ChatsScreen() {
                 setRowActionTarget({
                   type: 'project',
                   channel: item.channel,
-                  completedCount: item.completedMilestones.length,
                 })
               }
             />
@@ -685,6 +693,20 @@ export default function ChatsScreen() {
                   : {})}
               />
             ))}
+            {item.completedMilestones.length > 0 && (
+              <NestedCollapsibleHeading
+                title={t('Completed')}
+                accessibleTitle={t('Completed milestones in {name}', { name: item.channel.projectTitle })}
+                count={item.completedMilestones.length}
+                unreadBadgeCount={item.completedMilestones.reduce(
+                  (sum, milestone) => sum + chatUnreadDisplay(milestone).badgeCount,
+                  0,
+                )}
+                expanded={expandedCompletedProjects.has(item.channel.projectId)}
+                onPress={() => toggleCompletedMilestones(item.channel.projectId)}
+                palette={palette}
+              />
+            )}
             {expandedCompletedProjects.has(item.channel.projectId) &&
               item.completedMilestones.map((milestone) => (
                 <ChannelItem
@@ -751,33 +773,30 @@ export default function ChatsScreen() {
               <React.Fragment key={channel.id}>
                 <WorkspaceChannelItem
                   channel={channel}
-                  // ゲストも親チャンネルのメニューからアーカイブ済みスレッドを開閉できるようにする（管理操作はメニュー側で出し分ける）
-                  {...(canManageChildChats || archivedThreads.length > 0
+                  {...(canManageChildChats
                     ? {
                         onOpenActions: () =>
                           setRowActionTarget({
                             type: 'workspace',
                             channel,
-                            archivedThreadCount: archivedThreads.length,
                           }),
                       }
                     : {})}
                 />
-                {[...threads, ...(expandedArchivedThreads.has(channel.id) ? archivedThreads : [])].map(
-                  (thread) => (
-                    <WorkspaceChannelItem
-                      key={thread.id}
-                      channel={thread}
-                      thread
-                      {...(canManageChildChats
-                        ? {
-                            onOpenActions: () =>
-                              setRowActionTarget({ type: 'workspace', channel: thread, archivedThreadCount: 0 }),
-                          }
-                        : {})}
-                    />
-                  ),
+                {threads.map(renderThread)}
+                {archivedThreads.length > 0 && (
+                  <NestedCollapsibleHeading
+                    title={t('Archived')}
+                    accessibleTitle={t('Archived threads in {name}', {
+                      name: channel.name ?? t('Untitled channel'),
+                    })}
+                    count={archivedThreads.length}
+                    expanded={expandedArchivedThreads.has(channel.id)}
+                    onPress={() => toggleArchivedThreads(channel.id)}
+                    palette={palette}
+                  />
                 )}
+                {expandedArchivedThreads.has(channel.id) && archivedThreads.map(renderThread)}
               </React.Fragment>
             ))}
             {archivedChannels.length > 0 && (
@@ -807,7 +826,7 @@ export default function ChatsScreen() {
                       {...(canManageChildChats
                         ? {
                             onOpenActions: () =>
-                              setRowActionTarget({ type: 'workspace', channel, archivedThreadCount: 0 }),
+                              setRowActionTarget({ type: 'workspace', channel }),
                           }
                         : {})}
                     />
@@ -1305,22 +1324,6 @@ export default function ChatsScreen() {
                   }}
                 />
               )}
-              {rowActionTarget.completedCount > 0 && (
-                <ActionSheetButton
-                  icon={
-                    expandedCompletedProjects.has(rowActionTarget.channel.projectId)
-                      ? 'eye-off-outline'
-                      : 'eye-outline'
-                  }
-                  label={t('Completed milestones: {state}', {
-                    state: expandedCompletedProjects.has(rowActionTarget.channel.projectId)
-                      ? t('Hide')
-                      : t('Show'),
-                  })}
-                  palette={palette}
-                  onPress={() => toggleCompletedMilestones(rowActionTarget.channel.projectId)}
-                />
-              )}
             </>
           )}
           {rowActionTarget?.type === 'milestone' && (
@@ -1368,22 +1371,6 @@ export default function ChatsScreen() {
                     setCreateError(null)
                     setCreateMode('thread')
                   }}
-                />
-              )}
-              {rowActionTarget.archivedThreadCount > 0 && (
-                <ActionSheetButton
-                  icon={
-                    expandedArchivedThreads.has(rowActionTarget.channel.id)
-                      ? 'eye-off-outline'
-                      : 'eye-outline'
-                  }
-                  label={t('Archived threads: {state}', {
-                    state: expandedArchivedThreads.has(rowActionTarget.channel.id)
-                      ? t('Hide')
-                      : t('Show'),
-                  })}
-                  palette={palette}
-                  onPress={() => toggleArchivedThreads(rowActionTarget.channel.id)}
                 />
               )}
               {canManageChildChats && (rowActionTarget.channel.parentChannelId != null || canCreateAdminResources) && (
@@ -1449,6 +1436,45 @@ function SectionHeading({
         <Ionicons name="filter-outline" size={16} color={customized ? palette.accent : palette.text4} />
       </Pressable>
     </View>
+  )
+}
+
+/** 親の行の下に置く折りたたみの見出し（完了済みマイルストーン・アーカイブ済みスレッド） */
+function NestedCollapsibleHeading({
+  title,
+  accessibleTitle,
+  count,
+  unreadBadgeCount = 0,
+  expanded,
+  onPress,
+  palette,
+}: {
+  title: string
+  accessibleTitle: string
+  count: number
+  /** 中の会話の件数バッジの合計。畳んでいる間だけ見出しに出し、開いたら各行のバッジに任せる */
+  unreadBadgeCount?: number
+  expanded: boolean
+  onPress: () => void
+  palette: ThemePalette
+}) {
+  const t = useT()
+  const hiddenUnreadCount = expanded ? 0 : unreadBadgeCount
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${accessibleTitle} ${count}${hiddenUnreadCount > 0 ? ` ${t('{count} unread', { count: hiddenUnreadCount })}` : ''}`}
+      accessibilityState={{ expanded }}
+      onPress={onPress}
+      style={[styles.nestedHeading, { borderBottomColor: palette.divider }]}
+    >
+      <View style={styles.nestedHeadingIcon}>
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={14} color={palette.text4} />
+      </View>
+      <Text style={[styles.nestedHeadingText, { color: palette.text3 }]}>{title}</Text>
+      <Text style={[styles.nestedHeadingText, styles.rowLabel, { color: palette.text4 }]}>{count}</Text>
+      {hiddenUnreadCount > 0 && <UnreadBadge count={hiddenUnreadCount} palette={palette} />}
+    </Pressable>
   )
 }
 
@@ -1535,6 +1561,17 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 16,
   },
+  nestedHeading: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 34,
+    paddingRight: 16,
+    borderBottomWidth: 1,
+  },
+  nestedHeadingIcon: { width: 36, marginRight: 4, alignItems: 'center' },
+  nestedHeadingText: { fontSize: 13, fontWeight: '500' },
   sectionTitleText: { fontSize: 11, fontWeight: '700', letterSpacing: 1.1 },
   sectionHeading: {
     flexDirection: 'row',

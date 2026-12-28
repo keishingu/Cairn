@@ -34,6 +34,7 @@ const user: CurrentUserDto = {
   accentId: 'emerald',
   locale: 'system',
   calendarWeekStart: 'sunday',
+  milestoneReminderMinutes: 30,
 }
 
 describe('PostHogUserIdentity', () => {

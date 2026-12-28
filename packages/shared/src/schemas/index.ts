@@ -7,10 +7,17 @@ import { AI_CHAT_MODELS, AI_CHAT_SYSTEM_PROMPT_MAX_LENGTH } from '../config/ai-c
 import { AI_SEARCH_RECENCY_WEIGHTS } from '../config/ai-search-recency'
 import { AI_CHAT_ACCESS_LEVELS } from '../config/ai-chat-access'
 import { CALENDAR_WEEK_STARTS } from '../config/calendar'
+import { isMilestoneReminderMinutes, type MilestoneReminderMinutes } from '../config/milestone-reminder'
 import { LOCALE_PREFERENCES } from '../config/locale'
 import { PROFILE_ATTRIBUTE_COLOR_IDS } from '../config/profile-attributes'
+import { MAX_TAGS_PER_PROJECT } from '../config/project-tags'
 
 const timeStringSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+
+const projectTagIdsSchema = z
+  .array(z.string().uuid())
+  .max(MAX_TAGS_PER_PROJECT)
+  .refine(ids => new Set(ids).size === ids.length, { message: '同じタグは設定できません' })
 
 export const createProjectSchema = z.object({
   workspaceId: z.string().uuid(),
@@ -24,6 +31,7 @@ export const createProjectSchema = z.object({
   placeId: z.string().max(500).optional(),
   placePhotoName: z.string().max(500).optional(),
   memberUserIds: z.array(z.string().uuid()).optional(),
+  tagIds: projectTagIdsSchema.optional(),
 })
 
 export const updateProjectStatusSchema = z.object({
@@ -118,6 +126,7 @@ export const patchProjectSchema = z.object({
   placePhotoName: z.string().max(500).optional(),
   location: z.string().max(500).nullable().optional(),
   placeId: z.string().max(500).nullable().optional(),
+  tagIds: projectTagIdsSchema.optional(),
 }).refine(
   data => Object.values(data).some(value => value !== undefined),
   { message: 'At least one field is required' },
@@ -142,6 +151,7 @@ export const patchMeSchema = z.object({
   accentId: z.enum(ACCENT_IDS).optional(),
   locale: z.enum(LOCALE_PREFERENCES).optional(),
   calendarWeekStart: z.enum(CALENDAR_WEEK_STARTS).optional(),
+  milestoneReminderMinutes: z.custom<MilestoneReminderMinutes>(isMilestoneReminderMinutes).optional(),
 }).refine(
   data => Object.values(data).some(value => value !== undefined),
   { message: 'At least one field is required' },
@@ -185,6 +195,10 @@ export const patchProfileAttributeSchema = z.object({
   data => Object.values(data).some(value => value !== undefined),
   { message: 'At least one field is required' },
 )
+
+// プロジェクトのタグ。名前の長さと色の制約はプロフィール属性と同じ
+export const createProjectTagSchema = createProfileAttributeSchema
+export const patchProjectTagSchema = patchProfileAttributeSchema
 
 export const patchProfileAttributesSchema = z.object({
   attributeIds: z

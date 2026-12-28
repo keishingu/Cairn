@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useId } from 'react'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type {
   AttachmentDto,
   MessageType,
@@ -293,6 +294,26 @@ export function useToggleMessageBookmark(channelId: string) {
       void qc.invalidateQueries({ queryKey: ['messages', channelId] })
       void qc.invalidateQueries({ queryKey: ['bookmarks'] })
     },
+  })
+}
+
+/**
+ * 「ここから未読」の線を直前に出すメッセージ。既読化すると失われるため、必ず既読化より先に取得する。
+ * 開いた時点の位置を表示中は固定し、開き直したら取り直すよう、画面ごとに別のキャッシュで持つ。
+ */
+export function useFirstUnreadMessage(channelId: string | null) {
+  const t = useT()
+  const screenId = useId()
+  return useQuery({
+    queryKey: ['channel-first-unread', channelId, screenId],
+    queryFn: async () => {
+      const res = await apiFetch(`/api/channels/${channelId}/read`)
+      if (!res.ok) throw new Error(t('Could not load the unread position.'))
+      return (await res.json()) as { firstUnreadMessageId: string | null }
+    },
+    enabled: !!channelId,
+    staleTime: Infinity,
+    gcTime: 0,
   })
 }
 
