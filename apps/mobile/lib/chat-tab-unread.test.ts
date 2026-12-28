@@ -33,14 +33,14 @@ describe('chatTabUnreadCount', () => {
     ).toBe(0)
   })
 
-  test('完了済みマイルストーンのチャンネルは一覧で折りたたまれているため数えない', () => {
+  test('完了済みマイルストーンは畳んだ行に件数が出るため数える', () => {
     expect(
       chatTabUnreadCount({
         projectChannels: [project({ milestoneId: 'm1', milestoneCompleted: true, unreadCount: 5, unreadMentionCount: 5 })],
         workspaceChannels: [],
         dms: [],
       }),
-    ).toBe(0)
+    ).toBe(5)
   })
 
   test('アーカイブ済みチャンネルと、親がアーカイブ済みのスレッドは数えない', () => {
