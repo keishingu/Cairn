@@ -26,6 +26,8 @@ export interface ChatUsageRecord {
   requestCredits: number | null
   // 押さえたクレジットを返金せずに残した（回答を保存した）とき true。true のときだけ原価で精算する
   charged: boolean
+  // 利用者が途中で止めた。止めたステップの使用量はプロバイダーから届かず測れないため、見積もりを下回る額では精算しない
+  stopped?: boolean
   status: AiChatUsageStatus
   error: ChatUsageError | null
   durationMs: number
@@ -33,16 +35,24 @@ export interface ChatUsageRecord {
 }
 
 /** 全ステップの原価（USD）と、それに応じて消費するクレジット */
-export function chatUsageCharge(model: string, steps: readonly ChatStepUsage[]): { costUsd: number; credits: number } {
+export function chatUsageCharge(
+  model: string,
+  steps: readonly ChatStepUsage[],
+  minimumCredits = 0,
+): { costUsd: number; credits: number } {
   const totals = summarizeChatCacheUsage(steps)
   const costUsd = aiChatCostUsd(model, totals)
-  return { costUsd, credits: aiChatCreditsForCost(costUsd) }
+  return { costUsd, credits: Math.max(minimumCredits, aiChatCreditsForCost(costUsd)) }
 }
 
 // ai_chat_usage に入れる値を組み立てる。失敗でステップが無い依頼は 0 トークン・キャッシュ null の行になる
 export function buildChatUsageRow(record: ChatUsageRecord) {
   const totals = summarizeChatCacheUsage(record.steps)
-  const { costUsd, credits } = chatUsageCharge(record.model, record.steps)
+  const { costUsd, credits } = chatUsageCharge(
+    record.model,
+    record.steps,
+    record.stopped ? (record.requestCredits ?? 0) : 0,
+  )
   const stepUsage: AiChatUsageStep[] = record.steps.map((step) => ({
     ...summarizeStepUsage(step),
     toolNames: step.toolCalls.flatMap((call) => (call ? [call.toolName] : [])),

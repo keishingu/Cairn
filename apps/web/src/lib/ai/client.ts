@@ -7,6 +7,7 @@ import { aiChatModelProvider, type AiChatModel, type AiChatProvider } from '@cai
 import type { LanguageModelV1 } from 'ai'
 import { withAnthropicCompat } from './anthropic-compat-middleware'
 import { withConversationCache } from './conversation-cache-middleware'
+import { anthropicFetch, withFinalAnswer, type FinalAnswerOptions } from './final-answer-middleware'
 
 // OpenAI 本家の API なので strict にする。compatible（既定）のままだとストリーミングで stream_options.include_usage を
 // 送らず使用量が返らないため、/ai の GPT-5 の原価（ai_chat_usage）を記録できない。
@@ -17,6 +18,7 @@ export const openai = createOpenAI({
 
 export const anthropic = createAnthropic({
   apiKey: process.env['ANTHROPIC_API_KEY'] ?? '',
+  fetch: anthropicFetch,
 })
 
 export const EMBEDDING_MODEL = 'text-embedding-3-small'
@@ -35,10 +37,12 @@ export function apiKeyEnvForChatModel(model: AiChatModel): 'OPENAI_API_KEY' | 'A
   return API_KEY_ENV[aiChatModelProvider(model)]
 }
 
-export function chatLanguageModel(model: AiChatModel): LanguageModelV1 {
-  if (aiChatModelProvider(model) === 'openai') return openai(model)
+// 1依頼ごとに作り、上限に達しても回答を書いて終わるようにする（maxSteps は answerMaxSteps() で渡す）。
+export function chatLanguageModel(model: AiChatModel, finalAnswer: FinalAnswerOptions): LanguageModelV1 {
+  if (aiChatModelProvider(model) === 'openai') return withFinalAnswer(openai(model), finalAnswer)
   // 複数ステップの tool ループ（/ai とスキルのドライラン）向け。履歴と tool 結果をキャッシュさせる。
-  return withConversationCache(withAnthropicCompat(anthropic(model)))
+  // 回答の指示を足した後の末尾にキャッシュ境界を置くため、withFinalAnswer を外側にする
+  return withFinalAnswer(withConversationCache(withAnthropicCompat(anthropic(model))), finalAnswer)
 }
 
 // 通知文生成は Anthropic のみを使う。未設定のまま呼ぶと空のキーで 401 になり原因が分かりにくいため、

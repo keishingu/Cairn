@@ -24,7 +24,10 @@ import {
   type AiAttachmentDto,
   type PreparedAttachment,
 } from '@/lib/ai/attachments'
+import { answerMaxSteps } from '@/lib/ai/final-answer-middleware'
 import { AI_RESEARCH_LIMITS } from '@/lib/ai/research'
+import { readRequestLocale } from '@/lib/i18n/request-locale'
+import { createStopWatcher } from '@/lib/ai/stop-watcher'
 import { createResearchTools } from '@/lib/ai/research-tools'
 import { summarizeChatCacheUsage } from '@/lib/ai/cache-usage'
 import { chatUsageCharge, recordChatUsageAfterResponse, type ChatUsageError, type ChatUsageStep } from '@/lib/ai/chat-usage'
@@ -147,6 +150,19 @@ export async function GET(_req: Request, { params }: RouteContext) {
     console.error('[GET /api/ai/conversations/[id]/messages]', err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
+}
+
+/** この依頼の停止が求められているか。ID を決めずに送る旧いクライアントの依頼は止められない */
+async function isStopRequested(conversationId: string, messageId: string | null): Promise<boolean> {
+  if (!messageId) return false
+  const { aiConversations, db } = await import('@cairn/db')
+  const { eq } = await import('drizzle-orm')
+  const [row] = await db
+    .select({ messageIds: aiConversations.stopRequestedMessageIds })
+    .from(aiConversations)
+    .where(eq(aiConversations.id, conversationId))
+    .limit(1)
+  return row?.messageIds.includes(messageId) ?? false
 }
 
 export async function POST(req: Request, { params }: RouteContext) {
@@ -298,6 +314,8 @@ export async function POST(req: Request, { params }: RouteContext) {
   let activeCreditReservationFailed = false
   // 課金が無効でも、Claude の回答拒否などで途中終了した応答を成功として保存しない。
   let streamErrored = false
+  // 利用者が停止ボタンで止めた
+  let stopped = false
   // 原価の実測用（ai_chat_usage）。応答の完了後に非同期で書くので、ここでは状態を持つだけ
   const completedSteps: ChatUsageStep[] = []
   let finishedSteps: ChatUsageStep[] | null = null
@@ -320,7 +338,9 @@ export async function POST(req: Request, { params }: RouteContext) {
       model: chatModel,
       requestCredits: isBillingEnabled() ? requestCredits : null,
       charged: chargeKept,
-      status: usageError || streamErrored ? 'failed' : 'success',
+      stopped,
+      // 利用者が止めた依頼は、そこまでの回答を保存して課金するので失敗ではない
+      status: streamErrored || (usageError && usageError !== 'stopped_by_user') ? 'failed' : 'success',
       error: usageError ?? (streamErrored ? 'stream_failed' : null),
       durationMs: (usageFinishedAt ?? Date.now()) - requestStartedAt,
       steps: finishedSteps ?? completedSteps,
@@ -466,6 +486,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     timeStyle: 'short',
   })
 
+  // 停止・上限の注記を書く言語
+  const { locale } = await readRequestLocale()
   const systemPrompt = buildChatSystemPrompt({
     now,
     role: ctx.role,
@@ -524,29 +546,49 @@ export async function POST(req: Request, { params }: RouteContext) {
         if (ragSources.length > 0) {
           dataStream.writeMessageAnnotation({ type: 'rag-sources', sources: ragSources })
         }
+        const stepLimit = skill ? AI_RESEARCH_LIMITS.skillToolSteps : AI_RESEARCH_LIMITS.toolSteps
+        // 利用者が停止ボタンを押したら、そこまでの回答を保存して終える（通信が切れただけなら最後まで生成して保存する）
+        const stopWatcher = createStopWatcher({
+          isStopRequested: () => isStopRequested(conversationId, requestedMessageId),
+          onStop: () => {
+            stopped = true
+            usageError ??= 'stopped_by_user'
+          },
+          locale,
+        })
         const result = streamText({
-          model: chatLanguageModel(chatModel),
+          model: stopWatcher.guardModel(
+            chatLanguageModel(chatModel, {
+              stepLimit,
+              answerBy: requestStartedAt + AI_RESEARCH_LIMITS.answerAfterMs,
+              locale,
+            }),
+          ),
           // stable は先頭の system、dynamic は最新の利用者メッセージの末尾に入れる（キャッシュの区切り。system-prompt.ts）
           messages: buildChatModelMessages(systemPrompt, messages),
-          tools: {
+          tools: stopWatcher.guardTools({
             ...createResearchTools(ctx),
             // 書き込みの実行案を作る tool は、スキルで許可された種類だけを渡す
             ...(skill ? createProposalTools(ctx, conversationId, { allowed: skill.writeActions }) : {}),
             ...(hasWebSearch ? { webSearch: webSearchTool } : {}),
-          },
-          maxSteps: skill ? AI_RESEARCH_LIMITS.skillToolSteps : AI_RESEARCH_LIMITS.toolSteps,
+          }),
+          maxSteps: answerMaxSteps(stepLimit),
+          abortSignal: stopWatcher.abortSignal,
+          experimental_transform: stopWatcher.transform,
           onStepFinish: (step) => {
             completedSteps.push(step)
           },
           onError: async () => {
+            stopWatcher.dispose()
             streamErrored = true
-            usageError ??= 'stream_failed'
+            usageError = 'stream_failed'
             usageFinishedAt ??= Date.now()
             scheduleUsageRecord()
             await refundPendingActiveCredit()
             await finishRun({ status: 'failed', error: 'stream_failed' })
           },
           onFinish: async ({ text, steps }) => {
+            stopWatcher.dispose()
             finishedSteps = steps
             usageFinishedAt = Date.now()
             scheduleUsageRecord()
@@ -554,7 +596,8 @@ export async function POST(req: Request, { params }: RouteContext) {
             console.log('[AI chat] usage', { chatModel, ...summarizeChatCacheUsage(steps) })
             const toolResults = steps.flatMap((step) => step.toolResults.map((r) => r.result as unknown))
             await finishRun({
-              status: streamErrored ? 'failed' : 'success',
+              status: streamErrored || stopped ? 'failed' : 'success',
+              ...(stopped ? { error: 'stopped_by_user' } : {}),
               evidence: collectEvidence([ragEvidence, ...toolResults]),
               output: {
                 conversationId,
@@ -565,7 +608,7 @@ export async function POST(req: Request, { params }: RouteContext) {
                 }),
               },
               // 回答の後に原価で精算する額（ai_chat_usage.credits_charged と同じ計算）
-              creditsUsed: isBillingEnabled() ? chatUsageCharge(chatModel, steps).credits : null,
+              creditsUsed: isBillingEnabled() ? chatUsageCharge(chatModel, steps, stopped ? requestCredits : 0).credits : null,
             })
             if (
               !lastUserContent ||
@@ -640,7 +683,7 @@ export async function POST(req: Request, { params }: RouteContext) {
                 return
               }
               // タイトル更新だけの失敗は保存・課金済みなので成功のままにする
-              if (!messagesSaved) usageError ??= 'save_failed'
+              if (!messagesSaved) usageError = 'save_failed'
               await refundPendingActiveCredit()
               console.error('[AI chat] onFinish DB save failed:', e)
             }

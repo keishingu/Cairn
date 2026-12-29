@@ -68,7 +68,7 @@ describe('スキルのテスト実行の利用条件', () => {
     mockIsBillingEnabled.mockReturnValue(true)
     mockEntitlements.mockResolvedValue({ isActiveSupporter: false })
     const { dryRunSkill } = await import('./skill-dry-run')
-    await expect(dryRunSkill(CTX, 'automation-1', '')).rejects.toMatchObject({ status: 403 })
+    await expect(dryRunSkill(CTX, 'automation-1', '', 'ja')).rejects.toMatchObject({ status: 403 })
     expect(mockReserveCredits).not.toHaveBeenCalled()
   })
 
@@ -80,7 +80,7 @@ describe('スキルのテスト実行の利用条件', () => {
     mockGenerateText.mockResolvedValue({ text: '結果', steps })
     const { dryRunSkill } = await import('./skill-dry-run')
 
-    await dryRunSkill(CTX, 'automation-1', '')
+    await dryRunSkill(CTX, 'automation-1', '', 'ja')
 
     expect(mockFinishSkillRun).toHaveBeenCalledWith('run-1', expect.objectContaining({ status: 'success', creditsUsed: 23 }))
     expect(mockRecordUsage).toHaveBeenCalledTimes(1)
@@ -105,7 +105,7 @@ describe('スキルのテスト実行の利用条件', () => {
     mockGenerateText.mockRejectedValue(new Error('model failed'))
     const { dryRunSkill } = await import('./skill-dry-run')
 
-    await expect(dryRunSkill(CTX, 'automation-1', '')).rejects.toMatchObject({ status: 500 })
+    await expect(dryRunSkill(CTX, 'automation-1', '', 'ja')).rejects.toMatchObject({ status: 500 })
 
     const record = (mockRecordUsage.mock.calls[0]![0] as () => Record<string, unknown>)()
     expect(record).toMatchObject({ charged: false, status: 'failed', steps: [] })

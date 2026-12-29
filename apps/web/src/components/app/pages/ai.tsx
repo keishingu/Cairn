@@ -13,6 +13,7 @@ import { useAiMemberMentions } from '../ai-member-mentions'
 import { PendingAttachmentChips, SentAttachments, toDisplayAttachments } from '../ai-attachments'
 import { useAiChatAllowed } from '@/hooks/use-ai-chat-access'
 import { useAiAttachments } from '@/hooks/use-ai-attachments'
+import { AiProgress } from '../ai-progress'
 import { AiModelPicker, isConversationModelUnavailable } from '../ai-model-picker'
 import { useWorkspaceSettings } from '@/lib/use-workspace-settings'
 import type { AiChatModel } from '@cairn/shared'
@@ -24,6 +25,7 @@ import {
   useAiConversations,
   useCreateAiConversation,
   useSetAiConversationModel,
+  useStopAiMessage,
 } from '@/hooks/use-ai-conversations'
 import { isImeConfirmingEnter } from '@/lib/chat/ime'
 import { stripMentionsToText } from '@/lib/chat/mentions'
@@ -380,6 +382,12 @@ function ChatView({
   // 送れるのは、応答の受信中でなく、どの添付も送れる状態のとき（アップロード中・外している途中・失敗した添付があれば送らない）
   const ready = !isLoading && attachments.blocker === null && !modelUnavailable && !setModel.isPending
 
+  // 停止は、止めたい依頼（最後の利用者メッセージ。ID は送信時に手元で決めている）を指してサーバーに頼む。通信を切るだけだと、
+  // サーバーは最後まで生成して課金・保存する。受け付けられてから応答が終わるまでは「停止中」のままにする
+  const stopMessage = useStopAiMessage(conversationId)
+  const sentMessageId = messages.findLast(m => m.role === 'user')?.id
+  const stopping = stopMessage.variables === sentMessageId && (stopMessage.isPending || stopMessage.isSuccess)
+
   // 送信は入力欄からも候補のボタンからも、ここだけを通す（添付の扱いと送れるかの判定を一か所にする）
   const send = (content: string) => {
     if (!content.trim() || !ready) return
@@ -469,9 +477,7 @@ function ChatView({
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <div style={{ paddingTop: 6, color: 'var(--text-3)', fontSize: 'var(--fs-md)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <TypingDots/> {t('Thinking…')}
-              </div>
+              <AiProgress message={messages.at(-1)} stopping={stopping}/>
             </div>
           )}
         </div>
@@ -572,21 +578,35 @@ function ChatView({
                 disabled={isLoading}
                 style={{ flex: 1, border: 'none', background: 'transparent', resize: 'none', fontSize: 'var(--fs-lg)', color: 'var(--text)', outline: 'none', fontFamily: 'inherit', lineHeight: 1.5, padding: '4px 0', minHeight: 22, maxHeight: 120 }}
               />
-              <button
-                type="submit"
-                disabled={!canSubmit}
-                aria-label={attachments.blocker === 'uploading' ? t('Uploading...') : t('Send')}
-                style={{
-                  width: 32, height: 32, borderRadius: 10, border: 'none',
-                  background: canSubmit ? 'var(--accent)' : 'var(--border-2)',
-                  color: canSubmit ? 'var(--on-accent)' : 'var(--text-4)',
-                  cursor: canSubmit ? 'pointer' : 'default',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon name="arrowUp" size={14}/>
-              </button>
+              {isLoading ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!sentMessageId || stopping}
+                  onClick={() => { if (sentMessageId) stopMessage.mutate(sentMessageId) }}
+                  aria-label={stopping ? t('Stopping…') : t('Stop answering')}
+                  title={stopping ? t('Stopping…') : t('Stop answering')}
+                  style={{ width: 32, height: 32, borderRadius: 10, background: 'var(--accent)' }}
+                >
+                  <span aria-hidden style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--on-accent)' }}/>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!canSubmit}
+                  aria-label={attachments.blocker === 'uploading' ? t('Uploading...') : t('Send')}
+                  style={{
+                    width: 32, height: 32, borderRadius: 10, border: 'none',
+                    background: canSubmit ? 'var(--accent)' : 'var(--border-2)',
+                    color: canSubmit ? 'var(--on-accent)' : 'var(--text-4)',
+                    cursor: canSubmit ? 'pointer' : 'default',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Icon name="arrowUp" size={14}/>
+                </button>
+              )}
             </div>
           </form>
           <AiModelPicker
