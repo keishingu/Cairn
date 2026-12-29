@@ -384,8 +384,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     await startChatGeneration(conversationId, requestedMessageId)
   }
 
-  // RAG: 最後のユーザーメッセージに関連するチャンクを検索。埋め込みの API を待つため、過去の添付の読み込み・クレジットの予約と同時に進める。
-  // 費用がかかるので、送れる依頼か（権限・残高・ID・送る添付）を確かめてから始める。失敗しても中で捕まえ、文脈なしで回答を続ける
+  // RAG: 最後のユーザーメッセージに関連するチャンクを検索。費用がかかるので、クレジットを予約できた依頼でだけ始める
+  // （先に始めると、残高の確認を同時に通った依頼が予約で断られたとき、課金なしで費用だけが発生する）。失敗しても中で捕まえ、文脈なしで回答を続ける
   type RagSource = {
     sourceType: string
     sourceId: string
@@ -437,16 +437,13 @@ export async function POST(req: Request, { params }: RouteContext) {
       console.warn('[AI chat] RAG search failed, proceeding without context:', e)
     }
   }
-  const latestAttachmentsLoad = prepareAttachmentsForSend(ctx, conversationId, attachmentIds)
-  // 無効な添付の依頼は課金せずに断るので、費用のかかる検索は送る添付を確かめてから始める（添付が無ければすぐ始まる）
-  const ragSearch = latestAttachmentsLoad.then(searchRag, () => undefined)
 
   // 添付は課金より前に確かめて読み込む（見つからない・本文を取り出せないときに課金しない）
   let latestAttachments: PreparedAttachment[]
   let historyAttachments: Awaited<ReturnType<typeof loadHistoryAttachments>>
   try {
     ;[latestAttachments, historyAttachments] = await Promise.all([
-      latestAttachmentsLoad,
+      prepareAttachmentsForSend(ctx, conversationId, attachmentIds),
       loadHistoryAttachments(
         conversationId,
         historyMessages.flatMap((message) => (message.role === 'user' && message.id ? [message.id] : [])),
@@ -494,7 +491,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     attachmentCount: latestAttachments.length,
   })
 
-  await ragSearch
+  // 停止・上限の注記を書く言語も、検索を待つ間に読む
+  const [{ locale }] = await Promise.all([readRequestLocale(), searchRag()])
 
   const now = new Date().toLocaleString('ja-JP', {
     timeZone: 'Asia/Tokyo',
@@ -502,8 +500,6 @@ export async function POST(req: Request, { params }: RouteContext) {
     timeStyle: 'short',
   })
 
-  // 停止・上限の注記を書く言語
-  const { locale } = await readRequestLocale()
   const systemPrompt = buildChatSystemPrompt({
     now,
     role: ctx.role,

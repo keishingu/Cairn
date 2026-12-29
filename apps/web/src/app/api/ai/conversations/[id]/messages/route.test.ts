@@ -518,22 +518,23 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     )
   })
 
-  it('資料検索の完了を待たずにクレジットを予約し、両方が終わってから回答する', async () => {
+  it('クレジットを予約できてから資料検索を始め、終わってから回答する', async () => {
     mockIsBillingEnabled.mockReturnValue(true)
     mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
     mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5')
-    let finishSearch: (value: unknown) => void = () => undefined
-    mockSearchResearchDocuments.mockReturnValue(new Promise((resolve) => { finishSearch = resolve }))
-    const reserved = new Promise<void>((resolve) => {
-      mockReserveCredits.mockImplementation(async () => { resolve(); return true })
+    const order: string[] = []
+    mockReserveCredits.mockImplementation(async () => { order.push('reserve'); return true })
+    mockSearchResearchDocuments.mockImplementation(async () => {
+      order.push('search')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockStreamText).not.toHaveBeenCalled()
+      order.push('searched')
+      return { items: [] }
     })
 
-    const pending = postQuestion()
-    await reserved
-    expect(mockStreamText).not.toHaveBeenCalled()
-    finishSearch({ items: [] })
-    await (await pending).text()
+    await (await postQuestion()).text()
+    expect(order).toEqual(['reserve', 'search', 'searched'])
     expect(mockStreamText).toHaveBeenCalledTimes(1)
   })
 
@@ -732,6 +733,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       const response = await postQuestion()
 
       expect(response.status).toBe(402)
+      // 残高の確認を同時に通っても、予約で断る依頼に検索の費用を発生させない
+      expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
       expect(mockRecordUsage).toHaveBeenCalledTimes(1)
       const record = recordedRecord()
       expect(record).toMatchObject({
