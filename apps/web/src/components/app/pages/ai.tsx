@@ -13,6 +13,8 @@ import { useAiMemberMentions } from '../ai-member-mentions'
 import { PendingAttachmentChips, SentAttachments, toDisplayAttachments } from '../ai-attachments'
 import { useAiChatAllowed } from '@/hooks/use-ai-chat-access'
 import { useAiAttachments } from '@/hooks/use-ai-attachments'
+import { AiProgress } from '../ai-progress'
+import { AiAnswerActions } from '../ai-answer-actions'
 import { AiModelPicker, isConversationModelUnavailable } from '../ai-model-picker'
 import { useWorkspaceSettings } from '@/lib/use-workspace-settings'
 import type { AiChatModel } from '@cairn/shared'
@@ -24,6 +26,7 @@ import {
   useAiConversations,
   useCreateAiConversation,
   useSetAiConversationModel,
+  useStopAiMessage,
 } from '@/hooks/use-ai-conversations'
 import { isImeConfirmingEnter } from '@/lib/chat/ime'
 import { stripMentionsToText } from '@/lib/chat/mentions'
@@ -34,7 +37,7 @@ import { useCommand } from '@/lib/command-registry'
 import { useOneShotRequest } from '@/lib/one-shot-request'
 import { buildAiRequestBody } from './ai-request-body'
 import { nextAiFocusStep } from './ai-focus-step'
-import { useAiConversationSync } from '@/hooks/use-ai-conversation-sync'
+import { isConnectionLost, useAiConversationSync } from '@/hooks/use-ai-conversation-sync'
 
 // ---- ソースチップ ----
 
@@ -330,7 +333,12 @@ function ChatView({
     id: conversationId,
     initialMessages: toChatMessages(initialMessages),
     experimental_prepareRequestBody: ({ messages, requestBody }) => buildAiRequestBody(messages, requestBody),
-    onFinish: () => {
+    onFinish: (_message, { finishReason }) => {
+      // 終わりの印が無いまま受信が終わった（途中で切れた）。サーバーに続きを確かめる
+      if (finishReason === 'unknown') {
+        conversationSync.lost()
+        return
+      }
       attachments.clearLastSent()
       // 送ったメッセージを、サーバーが保存した内容（添付の期限付きリンクを含む）に置き換える
       void conversationSync.finished()
@@ -338,7 +346,12 @@ function ChatView({
     },
     // 送信に失敗したら、送ろうとした添付を入力欄に戻す（添付し直させない）。
     // 失敗した依頼はサーバーに保存されないため、保存待ちの記録も消す（次にサーバーの内容で置き換えたとき、画面からも消える）
-    onError: () => {
+    onError: error => {
+      // アプリを裏に回すなどで通信が切れただけなら、サーバーは回答を作り続けている。失敗とせず続きを待つ
+      if (isConnectionLost(error)) {
+        conversationSync.lost()
+        return
+      }
       attachments.restoreLastSent()
       // 失敗した依頼は保存されないため、待つのをやめる
       conversationSync.failed()
@@ -363,7 +376,16 @@ function ChatView({
       // 送ったときのプレビューは、保存した添付のリンクに置き換わったので解放する
       attachments.releaseSentPreviews()
     },
+    onResumed: () => {
+      attachments.clearLastSent()
+      void queryClient.invalidateQueries({ queryKey: ['ai-conversations'] })
+    },
+    onIncomplete: attachments.restoreLastSent,
   })
+  // 回答を受信している、または通信が切れて続きを待っている
+  const busy = isLoading || conversationSync.waiting
+  // 通信の切断は続きを待って解決するので、端末の生のエラー文は出さない
+  const sendError = error && !isConnectionLost(error) ? chatErrorMessage(error) : null
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
   const mentions = useAiMemberMentions({ input, setInput, textareaRef })
@@ -378,7 +400,13 @@ function ChatView({
   // モデルの切り替えを保存している間は送らない（保存前に送ると、切り替える前のモデルで回答・課金される）
   const setModel = useSetAiConversationModel(conversationId)
   // 送れるのは、応答の受信中でなく、どの添付も送れる状態のとき（アップロード中・外している途中・失敗した添付があれば送らない）
-  const ready = !isLoading && attachments.blocker === null && !modelUnavailable && !setModel.isPending
+  const ready = !busy && attachments.blocker === null && !modelUnavailable && !setModel.isPending
+
+  // 停止は、止めたい依頼（最後の利用者メッセージ。ID は送信時に手元で決めている）を指してサーバーに頼む。通信を切るだけだと、
+  // サーバーは最後まで生成して課金・保存する。受け付けられてから応答が終わるまでは「停止中」のままにする
+  const stopMessage = useStopAiMessage(conversationId)
+  const sentMessageId = messages.findLast(m => m.role === 'user')?.id
+  const stopping = stopMessage.variables === sentMessageId && (stopMessage.isPending || stopMessage.isSuccess)
 
   // 送信は入力欄からも候補のボタンからも、ここだけを通す（添付の扱いと送れるかの判定を一か所にする）
   const send = (content: string) => {
@@ -413,7 +441,7 @@ function ChatView({
         </div>
       )}
 
-      {conversationSync.syncError && !error && (
+      {conversationSync.syncError && !sendError && (
         <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}` }}>
           <InlineError variant="box">
             {t('Could not load the latest conversation. Attachment links may be out of date.')}{' '}
@@ -421,9 +449,14 @@ function ChatView({
           </InlineError>
         </div>
       )}
-      {error && (
+      {conversationSync.incomplete && (
+        <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}` }}>
+          <InlineError variant="box">{t('The connection was lost and the answer could not be completed. Please send it again.')}</InlineError>
+        </div>
+      )}
+      {sendError && (
         <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}`, background: 'var(--red-soft)', borderBottom: '1px solid var(--red-text)', color: 'var(--red-text)', fontSize: 'var(--fs-md)' }}>
-          {t('Error: {message}', { message: chatErrorMessage(error) })}
+          {t('Error: {message}', { message: sendError })}
         </div>
       )}
 
@@ -446,32 +479,23 @@ function ChatView({
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: 'break-word' }}>
                 <div style={{ fontSize: 'var(--fs-lg)', color: 'var(--text)' }}>
                   <MarkdownContent content={m.content} lineHeight={1.7}/>
                 </div>
                 <PendingActionCards toolInvocations={m.toolInvocations}/>
                 <MessageSources annotations={m.annotations as unknown[]} toolInvocations={m.toolInvocations}/>
-                <div style={{ marginTop: 10, display: 'flex', gap: 6 }}>
-                  <button
-                    className="btn btn-ghost"
-                    style={{ height: 26, fontSize: 'var(--fs-xs)' }}
-                    onClick={() => navigator.clipboard.writeText(m.content)}
-                  >
-                    {t('Copy')}
-                  </button>
-                </div>
+                {/* 書きかけの回答はコピー・投稿させない */}
+                {!(isLoading && m === messages.at(-1)) && <AiAnswerActions content={m.content}/>}
               </div>
             </div>
           ))}
-          {isLoading && (
+          {busy && (
             <div style={{ display: 'flex', gap: 12 }}>
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <div style={{ paddingTop: 6, color: 'var(--text-3)', fontSize: 'var(--fs-md)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <TypingDots/> {t('Thinking…')}
-              </div>
+              <AiProgress message={messages.at(-1)} stopping={stopping} waiting={conversationSync.waiting}/>
             </div>
           )}
         </div>
@@ -542,7 +566,7 @@ function ChatView({
                 className="icon-btn"
                 aria-label={t('Attach files')}
                 title={t('Attach files')}
-                disabled={isLoading}
+                disabled={busy}
                 onClick={() => fileInputRef.current?.click()}
                 style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0 }}
               >
@@ -569,30 +593,44 @@ function ChatView({
                 }}
                 placeholder={isMobile ? t('Ask AI…') : t('Type a question (Shift+Enter for a new line)')}
                 rows={1}
-                disabled={isLoading}
+                disabled={busy}
                 style={{ flex: 1, border: 'none', background: 'transparent', resize: 'none', fontSize: 'var(--fs-lg)', color: 'var(--text)', outline: 'none', fontFamily: 'inherit', lineHeight: 1.5, padding: '4px 0', minHeight: 22, maxHeight: 120 }}
               />
-              <button
-                type="submit"
-                disabled={!canSubmit}
-                aria-label={attachments.blocker === 'uploading' ? t('Uploading...') : t('Send')}
-                style={{
-                  width: 32, height: 32, borderRadius: 10, border: 'none',
-                  background: canSubmit ? 'var(--accent)' : 'var(--border-2)',
-                  color: canSubmit ? 'var(--on-accent)' : 'var(--text-4)',
-                  cursor: canSubmit ? 'pointer' : 'default',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <Icon name="arrowUp" size={14}/>
-              </button>
+              {busy ? (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!sentMessageId || stopping}
+                  onClick={() => { if (sentMessageId) stopMessage.mutate(sentMessageId) }}
+                  aria-label={stopping ? t('Stopping…') : t('Stop answering')}
+                  title={stopping ? t('Stopping…') : t('Stop answering')}
+                  style={{ width: 32, height: 32, borderRadius: 10, background: 'var(--accent)' }}
+                >
+                  <span aria-hidden style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--on-accent)' }}/>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!canSubmit}
+                  aria-label={attachments.blocker === 'uploading' ? t('Uploading...') : t('Send')}
+                  style={{
+                    width: 32, height: 32, borderRadius: 10, border: 'none',
+                    background: canSubmit ? 'var(--accent)' : 'var(--border-2)',
+                    color: canSubmit ? 'var(--on-accent)' : 'var(--text-4)',
+                    cursor: canSubmit ? 'pointer' : 'default',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Icon name="arrowUp" size={14}/>
+                </button>
+              )}
             </div>
           </form>
           <AiModelPicker
             conversationId={conversationId}
             model={model}
-            disabled={isLoading}
+            disabled={busy}
             changing={setModel.isPending}
             onChange={next => setModel.mutate(next)}
           />

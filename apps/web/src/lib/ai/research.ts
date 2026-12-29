@@ -21,9 +21,13 @@ export const AI_RESEARCH_LIMITS = {
   fileChunks: 10,
   messageLookbackDefaultDays: 30,
   messageLookbackMaxDays: 90,
+  // 最後の1ステップは回答を書くために使う（final-answer-middleware.ts）
   toolSteps: 8,
   // スキルは読む → 判断する → 実行案を作る、まで進むため、通常の調査より多く許す
   skillToolSteps: 12,
+  // 依頼を受けてからこの時間を過ぎたら、ステップが残っていても回答を書かせる。maxDuration（300秒）で打ち切られると
+  // 回答が保存されないため、書く時間を残す
+  answerAfterMs: 240_000,
   risks: 100,
   projectEndSoonDays: 7,
   projectIncompleteTaskThreshold: 3,

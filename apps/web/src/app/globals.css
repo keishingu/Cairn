@@ -315,6 +315,13 @@ input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], 
 @keyframes slideUpSheet { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes notifSlideIn { from { transform: translateX(20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @keyframes notifFadeIn  { from { opacity: 0; } to { opacity: 1; } }
+/* 「.」→「..」→「...」の繰り返し。2つ目と3つ目の点だけを出し入れする */
+.app .progress-dots i { font-style: normal; }
+.app .progress-dots i:nth-child(2) { animation: progressDot2 1.5s step-end infinite; }
+.app .progress-dots i:nth-child(3) { animation: progressDot3 1.5s step-end infinite; }
+@keyframes progressDot2 { 0% { opacity: 0; } 33.33% { opacity: 1; } }
+@keyframes progressDot3 { 0% { opacity: 0; } 66.66% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app .progress-dots i { animation: none !important; } }
 @keyframes typingPulse { 0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); } 40% { opacity: 1; transform: scale(1); } }
 
 @layer base {

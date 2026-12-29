@@ -4,9 +4,10 @@
 // AIアシスタントの会話の一覧・会話の中身・新しい会話の作成。
 // 取得に失敗したら、エラーの中身を会話として扱ったり、黙って最初の画面に戻したりせず、エラーとして返す
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { AiChatModel } from '@cairn/shared'
 import type { ConversationDto } from '@/app/api/ai/conversations/route'
+import type { ChatGenerationState } from '@/lib/ai/chat-generation'
 import type { MessageDto } from '@/app/api/ai/conversations/[id]/messages/route'
 import { useT } from '@/components/locale-provider'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
@@ -52,6 +53,46 @@ export function useAiConversationMessages(conversationId: string | null) {
   })
 }
 
+// 送った直後に通信が切れると、サーバーが生成の開始を記録する前に確かめることがある。無いと決める前に一度だけ確かめ直す
+const GENERATION_RECHECK_MS = 3000
+
+/**
+ * 通信が切れた依頼の回答がどうなったか。生成が終わると Realtime（ai_chat_generations）で取り直す。
+ * messageId が null の間は確かめない
+ */
+export function useAiGeneration(conversationId: string, messageId: string | null) {
+  const t = useT()
+  return useQuery<ChatGenerationState>({
+    queryKey: ['ai-generation', conversationId, messageId],
+    queryFn: async () => {
+      const read = async () => readJson<ChatGenerationState>(
+        await fetchWithAuth(`/api/ai/conversations/${conversationId}/generation?messageId=${messageId}`),
+        t('Could not check on the answer'),
+        t,
+      )
+      const state = await read()
+      if (state.status !== 'missing') return state
+      await new Promise(resolve => setTimeout(resolve, GENERATION_RECHECK_MS))
+      return read()
+    },
+    enabled: messageId !== null,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    // ポーリングではなく期限。サーバーの関数が打ち切られると終わった知らせが届かないため、上限の時刻に一度だけ確かめる
+    refetchInterval: query => (query.state.data?.status === 'generating' ? query.state.data.remainingMs + 1000 : false),
+  })
+}
+
+/**
+ * 生成が終わった知らせを受けて、状態を確かめ直す。最初の確認の途中で知らせが届くと、invalidate だけでは
+ * その（終わる前に読んだかもしれない）確認を使い回して取り直さないため、進行中の確認を捨ててから取り直す
+ */
+export async function refreshAiGeneration(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: ['ai-generation'] })
+  await queryClient.invalidateQueries({ queryKey: ['ai-generation'] })
+}
+
 /** 新しい会話を作る。作れなかったらトーストで知らせる（ボタン操作の結果のため） */
 export function useCreateAiConversation(onCreated: (conversation: ConversationDto) => void) {
   const t = useT()
@@ -66,6 +107,23 @@ export function useCreateAiConversation(onCreated: (conversation: ConversationDt
       queryClient.setQueryData<ConversationDto[]>(['ai-conversations'], prev => [conversation, ...(prev ?? [])])
       onCreated(conversation)
     },
+    onError: error => toast.error(error.message),
+  })
+}
+
+/** 生成中の回答を止める。止まるとサーバーがそこまでの回答を保存し、応答の受信が終わる。止められなければトーストで知らせる */
+export function useStopAiMessage(conversationId: string) {
+  const t = useT()
+  return useMutation({
+    mutationFn: async (messageId: string) => readJson<{ ok: true }>(
+      await fetchWithAuth(`/api/ai/conversations/${conversationId}/stop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId }),
+      }),
+      t('Could not stop the answer'),
+      t,
+    ),
     onError: error => toast.error(error.message),
   })
 }

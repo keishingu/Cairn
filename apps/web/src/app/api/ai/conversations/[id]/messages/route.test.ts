@@ -33,6 +33,11 @@ const {
 // /ai の利用ロールの判定。既定は全員が使えるワークスペースとして扱い、拒否のテストだけ差し替える
 const { mockRequireAiChatAccess } = vi.hoisted(() => ({ mockRequireAiChatAccess: vi.fn() }))
 vi.mock('@/lib/ai/chat-access', () => ({ requireAiChatAccess: mockRequireAiChatAccess }))
+vi.mock('@/lib/i18n/request-locale', () => ({ readRequestLocale: async () => ({ preference: 'ja', locale: 'ja' }) }))
+const { mockGeneration } = vi.hoisted(() => ({
+  mockGeneration: { startChatGeneration: vi.fn(), endChatGeneration: vi.fn(), finishChatGenerationInBackground: vi.fn() },
+}))
+vi.mock('@/lib/ai/chat-generation', () => mockGeneration)
 vi.mock('@/lib/get-auth-context', () => ({ getAuthContext: mockGetAuthContext }))
 vi.mock('@/lib/billing/is-billing-enabled', () => ({ isBillingEnabled: mockIsBillingEnabled }))
 vi.mock('@/lib/billing/entitlements', () => ({
@@ -244,7 +249,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   const streamedSystemPrompt = async (aiChatModel: string, aiChatSystemPrompt: string | null) => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults(aiChatModel, aiChatSystemPrompt)
 
     const response = await postQuestion()
@@ -289,6 +294,54 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     expect(response.status).toBe(409)
     expect(mockReserveCredits).not.toHaveBeenCalled()
+    expect(mockStreamText).not.toHaveBeenCalled()
+  })
+
+  it('回答を作る間は生成中と記録し、画面への送信とは別に最後まで読み切ってから記録を消す', async () => {
+    const { POST } = await import('./route')
+    const messageId = '55555555-5555-4555-8555-555555555555'
+    const consumed = Promise.resolve()
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => consumed })
+    queueDbResults('gpt-5')
+    dbSelectResults.push([])
+
+    const response = await POST(
+      new Request('http://localhost/api/ai/conversations/conv/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: '質問' }], messageId }),
+      }),
+      { params: Promise.resolve({ id: 'conv-1' }) },
+    )
+    await response.text()
+
+    expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
+    expect(mockGeneration.finishChatGenerationInBackground).toHaveBeenCalledWith(messageId, consumed)
+  })
+
+  it('添付を読み込む前から準備中と記録し、読み込めずに終わったら記録を消す', async () => {
+    const { POST } = await import('./route')
+    const messageId = '55555555-5555-4555-8555-555555555555'
+    queueDbResults('gpt-5')
+    dbSelectResults.push([])
+
+    // この DB の mock では添付を読めず例外になる（読み込みの失敗の代わり）
+    await expect(POST(
+      new Request('http://localhost/api/ai/conversations/conv/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: '質問' }],
+          messageId,
+          attachmentIds: ['66666666-6666-4666-8666-666666666666'],
+        }),
+      }),
+      { params: Promise.resolve({ id: 'conv-1' }) },
+    )).rejects.toThrow()
+
+    expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
+    expect(mockGeneration.endChatGeneration).toHaveBeenCalledWith(messageId)
+    // 課金せずに断る依頼で、費用のかかる資料検索を始めない
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
     expect(mockStreamText).not.toHaveBeenCalled()
   })
 
@@ -377,7 +430,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   it('会話で選んだモデルで回答し、ワークスペースの既定モデルには切り替えない', async () => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { conversationModel: 'claude-sonnet-5-5' })
 
     const response = await postQuestion()
@@ -390,7 +443,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   it('モデルを持たない旧い会話は、ワークスペースの既定モデルで回答する', async () => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('claude-opus-5-5', null, { conversationModel: null })
 
     const response = await postQuestion()
@@ -428,7 +481,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 45 })
     mockReserveCredits.mockResolvedValue(true)
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { conversationModel: 'claude-opus-5-5' })
 
     const enough = await postQuestion()
@@ -452,7 +505,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     expect(mockStreamText).not.toHaveBeenCalled()
   })
   it('資料検索の新しさの重みは課金前に読み、RAG に渡す', async () => {
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { aiSearchRecencyWeight: 'medium' })
 
     const response = await postQuestion()
@@ -463,6 +516,35 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect.anything(),
       expect.objectContaining({ recencyWeight: 'medium' }),
     )
+  })
+
+  it('クレジットを予約できてから資料検索を始め、終わってから回答する', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
+    queueDbResults('gpt-5')
+    const order: string[] = []
+    mockReserveCredits.mockImplementation(async () => { order.push('reserve'); return true })
+    mockSearchResearchDocuments.mockImplementation(async () => {
+      order.push('search')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockStreamText).not.toHaveBeenCalled()
+      order.push('searched')
+      return { items: [] }
+    })
+
+    await (await postQuestion()).text()
+    expect(order).toEqual(['reserve', 'search', 'searched'])
+    expect(mockStreamText).toHaveBeenCalledTimes(1)
+  })
+
+  it('残高が足りない依頼では、費用のかかる資料検索を始めない', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 0 })
+    queueDbResults('gpt-5')
+
+    expect((await postQuestion()).status).toBe(402)
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
   })
 
   it('資料検索の新しさの重みが不正なら、RAG なしで続けず課金前に 500 を返す', async () => {
@@ -499,7 +581,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     // ストリームを読み切り、streamText に渡されたコールバックを返す
     const startStream = async () => {
-      mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+      mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
       queueDbResults('gpt-5')
       const response = await postQuestion()
       await response.text()
@@ -533,6 +615,17 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect(row.toolNames).toEqual(['searchDocuments', 'getTask'])
       expect(row.steps).toBe(2)
       expect(row.inputTokens).toBe(300)
+    })
+
+    it('通信が切れた後のように記録がすぐ実行されても、保存・課金が確定した後の状態で精算する', async () => {
+      const options = await startStream()
+      const recorded: ChatUsageRecord[] = []
+      mockRecordUsage.mockImplementation((build: () => ChatUsageRecord) => { recorded.push(build()) })
+
+      await options.onFinish({ text: '回答', steps: [stepWithTools(100, 10, [])] })
+
+      expect(recorded).toHaveLength(1)
+      expect(recorded[0]).toMatchObject({ status: 'success', charged: true })
     })
 
     it('会話タイトルの更新だけが失敗しても、保存・課金済みなので成功として記録し、原価で精算する', async () => {
@@ -591,6 +684,45 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect(record.steps).toHaveLength(2)
     })
 
+    it('停止ボタンで止めた依頼は、そこまでの回答を保存し、見積もりを下回らない額で成功として記録する', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        mockIsBillingEnabled.mockReturnValue(true)
+        mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
+        mockReserveCredits.mockResolvedValue(true)
+        mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
+        const messageId = '44444444-4444-4444-8444-444444444444'
+        queueDbResults('gpt-5')
+        // 依頼の ID は未使用。その後の確認で、この依頼と、その後に別のタブの依頼の停止が求められている
+        dbSelectResults.push([], [{ messageIds: [messageId, '55555555-5555-4555-8555-555555555555'] }])
+        const { POST } = await import('./route')
+        const response = await POST(
+          new Request('http://localhost/api/ai/conversations/conv/messages', {
+            method: 'POST',
+            body: JSON.stringify({ messages: [{ role: 'user', content: '質問' }], messageId }),
+          }),
+          { params: Promise.resolve({ id: 'conv-1' }) },
+        )
+        await response.text()
+        const options = mockStreamText.mock.calls[0]![0] as StreamOptions & {
+          experimental_transform: (input: { stopStream: () => void }) => TransformStream
+        }
+        const stopStream = vi.fn()
+        const reader = options.experimental_transform({ stopStream }).readable.getReader()
+        void reader.read()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(stopStream).toHaveBeenCalledTimes(1)
+
+        await options.onFinish({ text: '途中', steps: [stepWithTools(100, 10, [])] })
+
+        const record = recordedRecord()
+        expect(record).toMatchObject({ status: 'success', error: 'stopped_by_user', charged: true, stopped: true })
+        expect(buildChatUsageRow(record).creditsCharged).toBe(chatRequestCredits('gpt-5'))
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('クレジットの予約に失敗した 402 でも、credit_reservation_failed の行をステップなしで記録する', async () => {
       mockIsBillingEnabled.mockReturnValue(true)
       mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
@@ -601,6 +733,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       const response = await postQuestion()
 
       expect(response.status).toBe(402)
+      // 残高の確認を同時に通っても、予約で断る依頼に検索の費用を発生させない
+      expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
       expect(mockRecordUsage).toHaveBeenCalledTimes(1)
       const record = recordedRecord()
       expect(record).toMatchObject({
