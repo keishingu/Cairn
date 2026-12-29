@@ -14,6 +14,8 @@ interface TaskDialogAction {
 }
 
 interface TaskDialogProps {
+  /** モバイルのシートの見出しに出すアイコン */
+  icon?: string
   title: string
   subtitle?: string
   onClose: () => void
@@ -29,6 +31,7 @@ interface TaskDialogProps {
 }
 
 export const TaskDialog = ({
+  icon = 'check',
   title,
   subtitle,
   onClose,
@@ -55,7 +58,7 @@ export const TaskDialog = ({
   if (isMobile) {
     return (
       <MobileFormSheet
-        icon="check"
+        icon={icon}
         title={title}
         subtitle={subtitle}
         onClose={onClose}

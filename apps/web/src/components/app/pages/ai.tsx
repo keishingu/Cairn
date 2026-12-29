@@ -14,6 +14,7 @@ import { PendingAttachmentChips, SentAttachments, toDisplayAttachments } from '.
 import { useAiChatAllowed } from '@/hooks/use-ai-chat-access'
 import { useAiAttachments } from '@/hooks/use-ai-attachments'
 import { AiProgress } from '../ai-progress'
+import { AiAnswerActions } from '../ai-answer-actions'
 import { AiModelPicker, isConversationModelUnavailable } from '../ai-model-picker'
 import { useWorkspaceSettings } from '@/lib/use-workspace-settings'
 import type { AiChatModel } from '@cairn/shared'
@@ -484,15 +485,8 @@ function ChatView({
                 </div>
                 <PendingActionCards toolInvocations={m.toolInvocations}/>
                 <MessageSources annotations={m.annotations as unknown[]} toolInvocations={m.toolInvocations}/>
-                <div style={{ marginTop: 10, display: 'flex', gap: 6 }}>
-                  <button
-                    className="btn btn-ghost"
-                    style={{ height: 26, fontSize: 'var(--fs-xs)' }}
-                    onClick={() => navigator.clipboard.writeText(m.content)}
-                  >
-                    {t('Copy')}
-                  </button>
-                </div>
+                {/* 書きかけの回答はコピー・投稿させない */}
+                {!(isLoading && m === messages.at(-1)) && <AiAnswerActions content={m.content}/>}
               </div>
             </div>
           ))}
