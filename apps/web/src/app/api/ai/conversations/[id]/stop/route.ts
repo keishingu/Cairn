@@ -27,10 +27,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const { db, aiConversations } = await import('@cairn/db')
-    const { and, eq } = await import('drizzle-orm')
+    const { and, eq, sql } = await import('drizzle-orm')
     const [updated] = await db
       .update(aiConversations)
-      .set({ stopRequestedMessageId: parsed.data.messageId })
+      // 別のタブの依頼を同時に止めても互いに消さないよう、読んでから書かず DB 側で足す
+      .set({
+        stopRequestedMessageIds: sql`array_append(${aiConversations.stopRequestedMessageIds}, ${parsed.data.messageId}::uuid)`,
+      })
       .where(
         and(
           eq(aiConversations.id, conversationId),

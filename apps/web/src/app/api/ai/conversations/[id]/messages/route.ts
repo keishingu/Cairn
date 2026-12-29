@@ -157,11 +157,11 @@ async function isStopRequested(conversationId: string, messageId: string | null)
   const { aiConversations, db } = await import('@cairn/db')
   const { eq } = await import('drizzle-orm')
   const [row] = await db
-    .select({ messageId: aiConversations.stopRequestedMessageId })
+    .select({ messageIds: aiConversations.stopRequestedMessageIds })
     .from(aiConversations)
     .where(eq(aiConversations.id, conversationId))
     .limit(1)
-  return row?.messageId === messageId
+  return row?.messageIds.includes(messageId) ?? false
 }
 
 export async function POST(req: Request, { params }: RouteContext) {

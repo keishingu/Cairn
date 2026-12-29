@@ -19,9 +19,13 @@ vi.mock('@/lib/get-auth-context', () => ({
 vi.mock('@/lib/ai/chat-access', () => ({ requireAiChatAccess: mockAccess }))
 vi.mock('@cairn/db', () => ({
   db: { update: () => ({ set: (values: unknown) => { mockSet(values); return { where: () => ({ returning: mockReturning }) } } }) },
-  aiConversations: { id: 'id', workspaceId: 'workspace_id', createdBy: 'created_by' },
+  aiConversations: { id: 'id', workspaceId: 'workspace_id', createdBy: 'created_by', stopRequestedMessageIds: 'stop_requested_message_ids' },
 }))
-vi.mock('drizzle-orm', () => ({ and: vi.fn(), eq: mockEq }))
+vi.mock('drizzle-orm', () => ({
+  and: vi.fn(),
+  eq: mockEq,
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw({ raw: strings }, ...values),
+}))
 
 const stop = async (body: unknown) => {
   const { POST } = await import('./route')
@@ -34,10 +38,12 @@ describe('POST /api/ai/conversations/[id]/stop', () => {
   beforeEach(() => mockAccess.mockResolvedValue(null))
   afterEach(() => vi.clearAllMocks())
 
-  test('本人の会話にだけ、止める依頼の ID を書く', async () => {
+  test('本人の会話にだけ、止める依頼の ID を、先の停止を消さずに足す', async () => {
     mockReturning.mockResolvedValueOnce([{ id: 'conv-1' }])
     expect((await stop({ messageId: MESSAGE_ID })).status).toBe(200)
-    expect(mockSet).toHaveBeenCalledWith({ stopRequestedMessageId: MESSAGE_ID })
+    expect(mockSet).toHaveBeenCalledWith({
+      stopRequestedMessageIds: `array_append(stop_requested_message_ids, ${MESSAGE_ID}::uuid)`,
+    })
     expect(mockEq).toHaveBeenCalledWith('workspace_id', WORKSPACE_ID)
     expect(mockEq).toHaveBeenCalledWith('created_by', USER_ID)
   })

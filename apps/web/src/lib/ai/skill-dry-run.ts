@@ -63,6 +63,8 @@ async function loadSkillForDryRun(ctx: AuthContext, id: string): Promise<SkillDe
  * スキルを停止中でもテストできる（設定を直してから再開する前に試すため）。実行するのは呼んだ admin 本人の権限
  */
 export async function dryRunSkill(ctx: AuthContext, id: string, request: string): Promise<DryRunResultDto> {
+  // 実行時間の上限は依頼を受けた時から数えるため、スキルの読み込みやクレジットの予約より前に記録する
+  const startedAt = Date.now()
   const skill = await loadSkillForDryRun(ctx, id)
   const { db, workspaces } = await import('@cairn/db')
   const { eq } = await import('drizzle-orm')
@@ -101,7 +103,6 @@ export async function dryRunSkill(ctx: AuthContext, id: string, request: string)
   }
 
   const dryRun = { proposals: [] as DryRunProposal[] }
-  const startedAt = Date.now()
   // 通常の /ai と同じく、ai_chat_usage に記録して原価で精算する（請求画面の自分の明細にも出る）。
   // charged が false（返金した失敗）の行は消費を記録しない
   const recordUsage = (input: { charged: boolean; steps: ChatUsageStep[] }) =>

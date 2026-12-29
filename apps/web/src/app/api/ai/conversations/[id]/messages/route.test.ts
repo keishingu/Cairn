@@ -600,8 +600,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
         mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
         const messageId = '44444444-4444-4444-8444-444444444444'
         queueDbResults('gpt-5')
-        // 依頼の ID は未使用。その後の確認で、この依頼の停止が求められている
-        dbSelectResults.push([], [{ messageId }])
+        // 依頼の ID は未使用。その後の確認で、この依頼と、その後に別のタブの依頼の停止が求められている
+        dbSelectResults.push([], [{ messageIds: [messageId, '55555555-5555-4555-8555-555555555555'] }])
         const { POST } = await import('./route')
         const response = await POST(
           new Request('http://localhost/api/ai/conversations/conv/messages', {

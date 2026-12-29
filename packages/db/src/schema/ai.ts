@@ -60,9 +60,9 @@ export const aiConversations = pgTable(
     title: text('title'),
     // 会話で選んだモデル。null は旧データで、ワークスペースの既定モデル（workspaces.ai_chat_model）を使う
     model: text('model'),
-    // 利用者が停止ボタンを押した依頼のメッセージ ID。回答を生成している関数が読んで止める。
-    // 依頼は回答の後に保存するため ai_messages にまだ無く、FK は張れない
-    stopRequestedMessageId: uuid('stop_requested_message_id'),
+    // 利用者が停止ボタンを押した依頼のメッセージ ID。回答を生成している関数が読んで止める。同じ会話を複数のタブで
+    // 生成できるので、後の停止が前の停止を消さないよう配列で持つ。依頼は回答の後に保存するため ai_messages にまだ無く、FK は張れない
+    stopRequestedMessageIds: uuid('stop_requested_message_ids').array().notNull().default(sql`'{}'::uuid[]`),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => profiles.id),

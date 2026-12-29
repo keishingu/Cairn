@@ -55,6 +55,12 @@ const isAfterLatestUser = (prompt: LanguageModelV1Prompt) => {
   return (index: number) => index > latestUser
 }
 
+/** 回答を書かせる指示で終わっている（このステップの出力が回答になる）か */
+const isAnswerStep = (prompt: LanguageModelV1Prompt) => {
+  const last = prompt.at(-1)?.content.at(-1)
+  return typeof last === 'object' && last.type === 'text' && last.text === FINAL_ANSWER_INSTRUCTION
+}
+
 /** 1依頼ごとに作る（時間切れで回答に移ったステップを覚えるため、依頼をまたいで使い回さない） */
 export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy }: FinalAnswerOptions): LanguageModelV1 {
   // 回答を書かせ始めたステップ（0始まり）。上限より前に時間切れになると早まる
@@ -92,11 +98,14 @@ export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy }:
         : { ...params, prompt }
     },
     // 回答を書くステップが何も書かずに終わったら、空の回答を成功として見せず、理由を伝える
+    wrapGenerate: async ({ doGenerate, params }) => {
+      const result = await doGenerate()
+      if (!isAnswerStep(params.prompt) || result.text?.trim() || result.toolCalls?.length) return result
+      return { ...result, text: NO_ANSWER_NOTICE }
+    },
     wrapStream: async ({ doStream, params }) => {
       const { stream, ...rest } = await doStream()
-      const lastText = params.prompt.at(-1)?.content.at(-1)
-      const isAnswerStep = typeof lastText === 'object' && lastText.type === 'text' && lastText.text === FINAL_ANSWER_INSTRUCTION
-      if (!isAnswerStep) return { stream, ...rest }
+      if (!isAnswerStep(params.prompt)) return { stream, ...rest }
       let hasOutput = false
       return {
         stream: stream.pipeThrough(

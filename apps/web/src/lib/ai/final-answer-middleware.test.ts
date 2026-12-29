@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { streamText, tool } from 'ai'
+import { generateText, streamText, tool, type LanguageModelV1 } from 'ai'
 import { z } from 'zod'
 import { chatLanguageModel } from './client'
-import { answerMaxSteps, FINAL_ANSWER_INSTRUCTION, NO_ANSWER_NOTICE } from './final-answer-middleware'
+import { answerMaxSteps, FINAL_ANSWER_INSTRUCTION, NO_ANSWER_NOTICE, withFinalAnswer } from './final-answer-middleware'
 
 // 実 API には接続せず、AI SDK が送るリクエスト本文と、上限に達したときの終わり方を確認する
 
@@ -159,5 +159,38 @@ describe('上限に達しても回答を書いて終わらせる', () => {
     const { text } = await run('claude-sonnet-5-5', (r) => (hasInstruction(r) ? 'empty' : 'tool'), { stepLimit: 2 })
 
     expect(text).toBe(NO_ANSWER_NOTICE)
+  })
+
+  it('generateText（スキルのテスト実行）でも、回答のステップが空なら理由を伝え、書けた回答は変えない', async () => {
+    const generate = async (answer: string) => {
+      let calls = 0
+      const model: LanguageModelV1 = {
+        specificationVersion: 'v1',
+        provider: 'fake',
+        modelId: 'fake',
+        defaultObjectGenerationMode: undefined,
+        doStream: () => Promise.reject(new Error('使わない')),
+        doGenerate: async () => {
+          calls += 1
+          return {
+            rawCall: { rawPrompt: null, rawSettings: {} },
+            usage: { promptTokens: 1, completionTokens: 1 },
+            ...(calls <= 2
+              ? { finishReason: 'tool-calls', toolCalls: [{ toolCallType: 'function', toolCallId: `t${calls}`, toolName: 'lookup', args: '{}' }] }
+              : { finishReason: 'stop', text: answer }),
+          }
+        },
+      }
+      const { text } = await generateText({
+        model: withFinalAnswer(model, { stepLimit: 2 }),
+        prompt: '調べて',
+        tools: { lookup: tool({ parameters: z.object({}), execute: async () => ({ ok: true }) }) },
+        maxSteps: answerMaxSteps(2),
+      })
+      return text
+    }
+
+    expect(await generate('')).toBe(NO_ANSWER_NOTICE)
+    expect(await generate('回答です')).toBe('回答です')
   })
 })

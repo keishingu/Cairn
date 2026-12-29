@@ -112,7 +112,7 @@ Cairn の AI 体験を、単一の「AI機能」にまとめず、利用者と�
 
 待っている間は、いまの動作（「チャットを読んでいます…」など）とここまでに調べた数を種類ごとに表示する（`components/app/ai-progress.tsx`）。tool を足したら `TOOL_ACTIVITY` にも足す（無ければ「調べています…」になる）。
 
-停止ボタンは `POST /api/ai/conversations/[id]/stop` で、止める依頼の ID を `ai_conversations.stop_requested_message_id` に書く。生成中の関数は別インスタンスのため、自分の会話の行を1.5秒ごとに読んで止まる（`lib/ai/stop-watcher.ts`）。止めたらそこまでの回答に注記を付けて保存する。通信の切断では止めない（アプリを裏に回しただけで回答が失われるのを避け、最後まで生成して保存する）。課金は [`billing-implementation-design.md`](./billing-implementation-design.md) の「停止ボタンで止めた依頼」。
+停止ボタンは `POST /api/ai/conversations/[id]/stop` で、止める依頼の ID を `ai_conversations.stop_requested_message_ids` に足す（同じ会話を複数のタブで生成できるため配列）。生成中の関数は別インスタンスのため、自分の会話の行を1.5秒ごとに読んで止まる（`lib/ai/stop-watcher.ts`）。止めたらそこまでの回答に注記を付けて保存する。通信の切断では止めない（アプリを裏に回しただけで回答が失われるのを避け、最後まで生成して保存する）。課金は [`billing-implementation-design.md`](./billing-implementation-design.md) の「停止ボタンで止めた依頼」。
 
 認証済みの `workspaceId` / `userId` はtool inputに含めない。各toolの読み取り境界で `active_workspace_members` を再確認し、guestは参加プロジェクト、private channelは現在の参加者に限定する。根拠リンクはサーバーが `project` / `task` / `message` / `channel` / `file` / `member` のevidence DTOとして生成し、既存のRAG source表示と同じ回答下部のチップで表示する。
 

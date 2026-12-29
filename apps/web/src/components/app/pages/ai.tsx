@@ -581,18 +581,14 @@ function ChatView({
               {isLoading ? (
                 <button
                   type="button"
+                  className="icon-btn"
                   disabled={!sentMessageId || stopping}
                   onClick={() => { if (sentMessageId) stopMessage.mutate(sentMessageId) }}
                   aria-label={stopping ? t('Stopping…') : t('Stop answering')}
                   title={stopping ? t('Stopping…') : t('Stop answering')}
-                  style={{
-                    width: 32, height: 32, borderRadius: 10, border: 'none', flexShrink: 0,
-                    background: stopping ? 'var(--border-2)' : 'var(--accent)',
-                    cursor: stopping ? 'default' : 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}
+                  style={{ width: 32, height: 32, borderRadius: 10, background: 'var(--accent)' }}
                 >
-                  <span aria-hidden style={{ width: 10, height: 10, borderRadius: 2, background: stopping ? 'var(--text-4)' : 'var(--on-accent)' }}/>
+                  <span aria-hidden style={{ width: 10, height: 10, borderRadius: 2, background: 'var(--on-accent)' }}/>
                 </button>
               ) : (
                 <button
