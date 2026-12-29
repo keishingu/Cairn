@@ -4,7 +4,7 @@
 // AIアシスタントの会話の一覧・会話の中身・新しい会話の作成。
 // 取得に失敗したら、エラーの中身を会話として扱ったり、黙って最初の画面に戻したりせず、エラーとして返す
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { AiChatModel } from '@cairn/shared'
 import type { ConversationDto } from '@/app/api/ai/conversations/route'
 import type { ChatGenerationState } from '@/lib/ai/chat-generation'
@@ -82,6 +82,15 @@ export function useAiGeneration(conversationId: string, messageId: string | null
     // ポーリングではなく期限。サーバーの関数が打ち切られると終わった知らせが届かないため、上限の時刻に一度だけ確かめる
     refetchInterval: query => (query.state.data?.status === 'generating' ? query.state.data.remainingMs + 1000 : false),
   })
+}
+
+/**
+ * 生成が終わった知らせを受けて、状態を確かめ直す。最初の確認の途中で知らせが届くと、invalidate だけでは
+ * その（終わる前に読んだかもしれない）確認を使い回して取り直さないため、進行中の確認を捨ててから取り直す
+ */
+export async function refreshAiGeneration(queryClient: QueryClient): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: ['ai-generation'] })
+  await queryClient.invalidateQueries({ queryKey: ['ai-generation'] })
 }
 
 /** 新しい会話を作る。作れなかったらトーストで知らせる（ボタン操作の結果のため） */

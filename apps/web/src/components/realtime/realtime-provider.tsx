@@ -13,6 +13,7 @@ import {
 } from '@cairn/shared'
 import { createClient } from '@/lib/supabase/client'
 import { chatQueryKeys } from '@/lib/chat/client'
+import { refreshAiGeneration } from '@/hooks/use-ai-conversations'
 import { useCurrentUser } from '@/hooks/use-current-user'
 import { isRealtimeUnauthorized } from '@/lib/realtime-unauthorized'
 import { RealtimeIndicator } from './realtime-indicator'
@@ -164,7 +165,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
             void queryClient.invalidateQueries({ queryKey: ['ai-nudges'] })
           } else if (table === 'ai_chat_generations') {
             // /ai の回答ができた・失敗した。通信が切れて続きを待っている画面が状態を取り直す
-            void queryClient.invalidateQueries({ queryKey: ['ai-generation'] })
+            void refreshAiGeneration(queryClient)
           } else if (table === 'channel_read_states') {
             // 他デバイスでの既読を即時反映（バッジ消去 + ベルの既読同期）
             scheduleListInvalidate()
@@ -199,7 +200,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           void queryClient.invalidateQueries({ queryKey: ['notifications'] })
           void queryClient.invalidateQueries({ queryKey: ['ai-nudges'] })
           // /ai の回答の続きを待っている間に切断し、終わった知らせを取りこぼしたときのため
-          void queryClient.invalidateQueries({ queryKey: ['ai-generation'] })
+          void refreshAiGeneration(queryClient)
           // アプリのモーダルも Broadcast だけで知るので、切断中の views.open・差し替え・閉じるを取り直す
           void queryClient.invalidateQueries({ queryKey: ['app-views'] })
           // メンバーのステータスも Broadcast だけで知るので、切断中の変更を取り直す
