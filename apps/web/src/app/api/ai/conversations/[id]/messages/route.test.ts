@@ -466,6 +466,34 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     )
   })
 
+  it('資料検索の完了を待たずにクレジットを予約し、両方が終わってから回答する', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    queueDbResults('gpt-5')
+    let finishSearch: (value: unknown) => void = () => undefined
+    mockSearchResearchDocuments.mockReturnValue(new Promise((resolve) => { finishSearch = resolve }))
+    const reserved = new Promise<void>((resolve) => {
+      mockReserveCredits.mockImplementation(async () => { resolve(); return true })
+    })
+
+    const pending = postQuestion()
+    await reserved
+    expect(mockStreamText).not.toHaveBeenCalled()
+    finishSearch({ items: [] })
+    await (await pending).text()
+    expect(mockStreamText).toHaveBeenCalledTimes(1)
+  })
+
+  it('残高が足りない依頼では、費用のかかる資料検索を始めない', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 0 })
+    queueDbResults('gpt-5')
+
+    expect((await postQuestion()).status).toBe(402)
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
+  })
+
   it('資料検索の新しさの重みが不正なら、RAG なしで続けず課金前に 500 を返す', async () => {
     mockIsBillingEnabled.mockReturnValue(true)
     mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 100 })

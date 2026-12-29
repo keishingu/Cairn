@@ -77,6 +77,10 @@ describe('プロンプトキャッシュのための分割', () => {
     expect(second.dynamic).toContain('<workspace-data source="file:2">')
   })
 
+  test('互いに依存しない調べ物は同時に呼ばせ、AI との往復を減らす', () => {
+    expect(buildChatSystemPromptParts({ ...baseInput, workspaceInstructions: null }).stable).toContain('1回の応答で複数のtoolを同時に呼んでください')
+  })
+
   test('権限・安全規律は stable に入れ、後ろの参照データも未信頼として扱わせる', () => {
     const { stable, dynamic } = buildChatSystemPromptParts({ ...baseInput, workspaceInstructions: null })
 
