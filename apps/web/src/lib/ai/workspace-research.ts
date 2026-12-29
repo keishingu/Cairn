@@ -128,7 +128,7 @@ export async function listResearchProjects(
   if (!includeArchived) conditions.push(eq(projects.archived, false))
   if (scope.guestProjectIds) conditions.push(inArray(projects.id, scope.guestProjectIds))
   if (onlyTagged || tagNames.length > 0) {
-    // 「アイス」で「アイスクライミング」にも当たるよう部分一致。件数の上限で切る前に絞る
+    // 「顧客」で「顧客向け」にも当たるよう部分一致。件数の上限で切る前に絞る
     conditions.push(
       inArray(
         projects.id,

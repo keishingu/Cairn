@@ -56,7 +56,7 @@ export function createResearchTools(ctx: AuthContext) {
   return {
     list_projects: tool({
       description:
-        '権限内のプロジェクトを列挙し、タグ（活動の種類など）・期限・メンバー数・未完了/期限超過タスク数を確認します。件数に上限があるため、タグで探すときは一覧から拾わずtagNamesかonlyTaggedで絞ってください。横断調査では最初に使用してください。',
+        '権限内のプロジェクトを列挙し、タグ（プロジェクトの分類）・期限・メンバー数・未完了/期限超過タスク数を確認します。件数に上限があるため、タグで探すときは一覧から拾わずtagNamesかonlyTaggedで絞ってください。横断調査では最初に使用してください。',
       parameters: z.object({
         includeArchived: z.boolean().nullable().describe('アーカイブ済みを含めるか。既定はfalse。指定しない場合はnull'),
         tagNames: z

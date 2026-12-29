@@ -1203,7 +1203,7 @@ export const JA_MESSAGES: Record<string, string> = {
   'Add tags…': 'タグを付ける…',
   'Delete tag': 'タグを削除',
   'Delete "{name}". It is also removed from every project that has it.': '「{name}」を削除します。設定済みのプロジェクトからも外れます。',
-  'e.g. Ice climbing, free climbing…': '例: アイスクライミング、フリークライミング…',
+  'e.g. Internal, client work…': '例: 社内、顧客向け…',
   'Manage tags that show what each project is about. A project can have more than one tag.': 'プロジェクトの内容が分かるタグを管理します。1つのプロジェクトに複数のタグを付けられます。',
   'No tags yet.': 'タグはまだありません。',
   'No tags yet. Add them in Settings > Project tags.': 'タグはまだありません。設定の「プロジェクトタグ」で追加できます。',

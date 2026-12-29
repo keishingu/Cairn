@@ -63,7 +63,7 @@ const mcpHandler = createMcpHandler(
       'list_projects',
       {
         title: 'List projects',
-        description: 'List projects visible to the current Cairn user in the token workspace, including their status and tags (e.g. type of activity).',
+        description: 'List projects visible to the current Cairn user in the token workspace, including their status and tags (workspace-defined categories).',
         inputSchema: z.object({}),
         annotations: { readOnlyHint: true },
       },
