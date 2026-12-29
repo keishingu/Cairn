@@ -9,28 +9,48 @@ import React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { MessageDto } from '@/app/api/ai/conversations/[id]/messages/route'
 import { ConversationServerSync } from '@/lib/ai/conversation-server-sync'
+import { useAiGeneration } from './use-ai-conversations'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 
 type LoadResult = 'applied' | 'waiting' | 'failed'
 
-export function useAiConversationSync({ conversationId, isReceiving, onSaved }: {
+/**
+ * 回答の受信が、サーバーの失敗ではなく通信の切断で終わったか（アプリを裏に回した・電波が切れた）。
+ * fetch と受信中のストリームは切断を TypeError で知らせ、サーバーが返した失敗は Error になる
+ */
+export function isConnectionLost(error: Error | undefined): boolean {
+  return error instanceof TypeError
+}
+
+export function useAiConversationSync({ conversationId, isReceiving, onSaved, onResumed, onIncomplete }: {
   conversationId: string
   /** 応答を受信している途中か（その間は置き換えない） */
   isReceiving: boolean
   /** 保存された会話で表示を置き換える */
   onSaved: (saved: MessageDto[]) => void
+  /** 通信が切れた依頼の回答を受け取れた */
+  onResumed: () => void
+  /** 通信が切れた依頼の回答が作られなかった */
+  onIncomplete: () => void
 }) {
   const queryClient = useQueryClient()
   const syncRef = React.useRef(new ConversationServerSync())
   const inFlightIdRef = React.useRef<string | null>(null)
   const isReceivingRef = React.useRef(isReceiving)
   const onSavedRef = React.useRef(onSaved)
+  const onResumedRef = React.useRef(onResumed)
+  const onIncompleteRef = React.useRef(onIncomplete)
   // 描画が確定してから最新の値に合わせる（描画中に ref を書き換えると、捨てられた描画の値が残りうる）
   React.useLayoutEffect(() => {
     isReceivingRef.current = isReceiving
     onSavedRef.current = onSaved
+    onResumedRef.current = onResumed
+    onIncompleteRef.current = onIncomplete
   })
   const [syncError, setSyncError] = React.useState(false)
+  // 通信が切れ、サーバーが作り続けている回答を待っている依頼
+  const [lostId, setLostId] = React.useState<string | null>(null)
+  const [incomplete, setIncomplete] = React.useState(false)
 
   const loadFromServer = React.useCallback(async (): Promise<LoadResult> => {
     const seq = syncRef.current.begin()
@@ -65,16 +85,54 @@ export function useAiConversationSync({ conversationId, isReceiving, onSaved }: 
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [loadFromServer])
 
+  const generation = useAiGeneration(conversationId, lostId)
+  const generationStatus = generation.data?.status
+  React.useEffect(() => {
+    if (!lostId) return
+    // 確かめられないときは失敗と決めつけず、待ったまま知らせる（もう一度確かめられる）
+    setSyncError(generation.isError)
+    if (generation.isError || !generationStatus || generationStatus === 'generating') return
+    if (generationStatus === 'missing') {
+      syncRef.current.abandoned(lostId)
+      setLostId(null)
+      setIncomplete(true)
+      onIncompleteRef.current()
+      return
+    }
+    let cancelled = false
+    void loadFromServer().then(result => {
+      if (cancelled) return
+      setLostId(null)
+      setSyncError(result !== 'applied')
+      onResumedRef.current()
+    })
+    return () => { cancelled = true }
+  }, [lostId, generationStatus, generation.isError, loadFromServer])
+
   return {
+    /** 通信が切れた依頼の回答を待っている */
+    waiting: lostId !== null,
+    /** 通信が切れた依頼の回答が作られなかった（次に送るまで） */
+    incomplete,
     /** 取り直せなかった・送った依頼が保存されなかった（黙って古い表示のままにせず知らせる） */
     syncError,
     reload: async () => {
+      if (lostId) {
+        await generation.refetch()
+        return
+      }
       setSyncError((await loadFromServer()) !== 'applied')
     },
     /** 依頼を送った。この ID が保存されるまで置き換えない */
     sent: (messageId: string) => {
       syncRef.current.sent(messageId)
       inFlightIdRef.current = messageId
+      setIncomplete(false)
+    },
+    /** 回答を受け取り終える前に通信が切れた。サーバーは最後まで作るので、終わるまで待って受け取る */
+    lost: () => {
+      setLostId(inFlightIdRef.current)
+      inFlightIdRef.current = null
     },
     /** 送信に失敗した。この依頼は保存されないため待つのをやめる（次に置き換えたとき画面からも消える） */
     failed: () => {

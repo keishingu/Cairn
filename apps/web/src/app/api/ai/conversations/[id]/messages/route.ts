@@ -31,6 +31,7 @@ import { createStopWatcher } from '@/lib/ai/stop-watcher'
 import { createResearchTools } from '@/lib/ai/research-tools'
 import { summarizeChatCacheUsage } from '@/lib/ai/cache-usage'
 import { chatUsageCharge, recordChatUsageAfterResponse, type ChatUsageError, type ChatUsageStep } from '@/lib/ai/chat-usage'
+import { endChatGeneration, finishChatGenerationInBackground, startChatGeneration } from '@/lib/ai/chat-generation'
 import { createProposalTools } from '@/lib/ai/proposal-tools'
 import {
   SkillRunError,
@@ -377,6 +378,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     if (existing) {
       return NextResponse.json({ error: 'このメッセージは送信済みです。ページを再読み込みしてください' }, { status: 409 })
     }
+    // 添付の読み込みに時間がかかる間に通信が切れても「届いていない」と判断させないよう、準備の前から記録する
+    await startChatGeneration(conversationId, requestedMessageId)
   }
 
   // 添付は課金より前に確かめて読み込む（見つからない・本文を取り出せないときに課金しない）
@@ -389,6 +392,7 @@ export async function POST(req: Request, { params }: RouteContext) {
       historyMessages.flatMap((message) => (message.role === 'user' && message.id ? [message.id] : [])),
     )
   } catch (err) {
+    if (requestedMessageId) await endChatGeneration(requestedMessageId)
     if (err instanceof AiAttachmentError) return NextResponse.json({ error: err.message }, { status: err.status })
     throw err
   }
@@ -403,6 +407,7 @@ export async function POST(req: Request, { params }: RouteContext) {
     ) {
       usageError = 'credit_reservation_failed'
       scheduleUsageRecord()
+      if (requestedMessageId) await endChatGeneration(requestedMessageId)
       return NextResponse.json(
         { error: 'ワークスペースのクレジットが不足しています。設定の請求から石を追加してください。' },
         { status: 402 },
@@ -529,6 +534,7 @@ export async function POST(req: Request, { params }: RouteContext) {
       usageError = 'skill_run_rejected'
       scheduleUsageRecord()
       await refundPendingActiveCredit()
+      if (requestedMessageId) await endChatGeneration(requestedMessageId)
       if (err instanceof SkillRunError) return NextResponse.json({ error: err.message }, { status: err.status })
       throw err
     }
@@ -583,113 +589,122 @@ export async function POST(req: Request, { params }: RouteContext) {
             streamErrored = true
             usageError = 'stream_failed'
             usageFinishedAt ??= Date.now()
-            scheduleUsageRecord()
-            await refundPendingActiveCredit()
-            await finishRun({ status: 'failed', error: 'stream_failed' })
+            try {
+              await refundPendingActiveCredit()
+              await finishRun({ status: 'failed', error: 'stream_failed' })
+            } finally {
+              scheduleUsageRecord()
+            }
           },
           onFinish: async ({ text, steps }) => {
             stopWatcher.dispose()
             finishedSteps = steps
             usageFinishedAt = Date.now()
-            scheduleUsageRecord()
-            // プロンプトキャッシュが効いているかを本番ログで確かめられるようにする（cacheReadInputTokens が毎回 0 なら外れている）
-            console.log('[AI chat] usage', { chatModel, ...summarizeChatCacheUsage(steps) })
-            const toolResults = steps.flatMap((step) => step.toolResults.map((r) => r.result as unknown))
-            await finishRun({
-              status: streamErrored || stopped ? 'failed' : 'success',
-              ...(stopped ? { error: 'stopped_by_user' } : {}),
-              evidence: collectEvidence([ragEvidence, ...toolResults]),
-              output: {
-                conversationId,
-                assistantMessageId,
-                pendingActionIds: toolResults.flatMap((result) => {
-                  const id = (result as { pendingAction?: { id?: unknown } } | null)?.pendingAction?.id
-                  return typeof id === 'string' ? [id] : []
-                }),
-              },
-              // 回答の後に原価で精算する額（ai_chat_usage.credits_charged と同じ計算）
-              creditsUsed: isBillingEnabled() ? chatUsageCharge(chatModel, steps, stopped ? requestCredits : 0).credits : null,
-            })
-            if (
-              !lastUserContent ||
-              !shouldPersistFinishedAssistantMessage(activeCreditReservationFailed || streamErrored)
-            ) {
-              return
-            }
-            let messagesSaved = false
             try {
-              const { aiConversations, aiMessages, db } = await import('@cairn/db')
-              const { eq, and, isNull } = await import('drizzle-orm')
-              const annotations: unknown[] =
-                ragSources.length > 0 ? [{ type: 'rag-sources', sources: ragSources }] : []
-              const toolInvocations: unknown[] = steps.flatMap((step) =>
-                step.toolResults.map((r) => ({
-                  state: 'result',
-                  toolCallId: r.toolCallId,
-                  toolName: r.toolName,
-                  args: r.args,
-                  result: r.result,
-                })),
-              )
-              const { aiAttachments } = await import('@cairn/db')
-              const { inArray } = await import('drizzle-orm')
-              await db.transaction(async (tx) => {
-                await tx
-                  .insert(aiMessages)
-                  .values({ id: userMessageId, conversationId, role: 'user', content: lastUserContent })
-                // 送った添付をこの依頼に結び付ける（会話を開き直したときに表示し、続けて質問したときにも AI に渡す）
-                if (latestAttachments.length > 0) {
-                  await tx
-                    .update(aiAttachments)
-                    .set({ messageId: userMessageId })
-                    .where(
-                      and(
-                        inArray(aiAttachments.id, latestAttachments.map((attachment) => attachment.id)),
-                        eq(aiAttachments.conversationId, conversationId),
-                        isNull(aiAttachments.messageId),
-                      ),
-                    )
-                }
-                await tx.insert(aiMessages).values({
-                  id: assistantMessageId,
+              // プロンプトキャッシュが効いているかを本番ログで確かめられるようにする（cacheReadInputTokens が毎回 0 なら外れている）
+              console.log('[AI chat] usage', { chatModel, ...summarizeChatCacheUsage(steps) })
+              const toolResults = steps.flatMap((step) => step.toolResults.map((r) => r.result as unknown))
+              await finishRun({
+                status: streamErrored || stopped ? 'failed' : 'success',
+                ...(stopped ? { error: 'stopped_by_user' } : {}),
+                evidence: collectEvidence([ragEvidence, ...toolResults]),
+                output: {
                   conversationId,
-                  role: 'assistant',
-                  content: text,
-                  ...(annotations.length > 0 ? { annotations } : {}),
-                  ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
-                })
+                  assistantMessageId,
+                  pendingActionIds: toolResults.flatMap((result) => {
+                    const id = (result as { pendingAction?: { id?: unknown } } | null)?.pendingAction?.id
+                    return typeof id === 'string' ? [id] : []
+                  }),
+                },
+                // 回答の後に原価で精算する額（ai_chat_usage.credits_charged と同じ計算）
+                creditsUsed: isBillingEnabled() ? chatUsageCharge(chatModel, steps, stopped ? requestCredits : 0).credits : null,
               })
-              activeCreditReservationPending = false
-              chargeKept = true
-              messagesSaved = true
-              // 初回メッセージでタイトルを設定
-              await db
-                .update(aiConversations)
-                .set({ title: stripMentionsToText(lastUserContent).slice(0, 40) })
-                .where(
-                  and(
-                    eq(aiConversations.id, conversationId),
-                    eq(aiConversations.createdBy, ctx.userId),
-                    isNull(aiConversations.title),
-                  ),
-                )
-            } catch (e) {
-              // 確かめた後に同じ ID の依頼が先に保存された（同じ ID で同時に送った）ときは、回答は渡しているので返金しない
-              const code = (e as { code?: unknown; cause?: { code?: unknown } } | null)
-              if (requestedMessageId && (code?.code === '23505' || code?.cause?.code === '23505')) {
-                activeCreditReservationPending = false
-                chargeKept = true
-                console.warn('[AI chat] duplicate client message id; keeping the charge:', requestedMessageId)
+              if (
+                !lastUserContent ||
+                !shouldPersistFinishedAssistantMessage(activeCreditReservationFailed || streamErrored)
+              ) {
                 return
               }
-              // タイトル更新だけの失敗は保存・課金済みなので成功のままにする
-              if (!messagesSaved) usageError = 'save_failed'
-              await refundPendingActiveCredit()
-              console.error('[AI chat] onFinish DB save failed:', e)
+              let messagesSaved = false
+              try {
+                const { aiConversations, aiMessages, db } = await import('@cairn/db')
+                const { eq, and, isNull } = await import('drizzle-orm')
+                const annotations: unknown[] =
+                  ragSources.length > 0 ? [{ type: 'rag-sources', sources: ragSources }] : []
+                const toolInvocations: unknown[] = steps.flatMap((step) =>
+                  step.toolResults.map((r) => ({
+                    state: 'result',
+                    toolCallId: r.toolCallId,
+                    toolName: r.toolName,
+                    args: r.args,
+                    result: r.result,
+                  })),
+                )
+                const { aiAttachments } = await import('@cairn/db')
+                const { inArray } = await import('drizzle-orm')
+                await db.transaction(async (tx) => {
+                  await tx
+                    .insert(aiMessages)
+                    .values({ id: userMessageId, conversationId, role: 'user', content: lastUserContent })
+                  // 送った添付をこの依頼に結び付ける（会話を開き直したときに表示し、続けて質問したときにも AI に渡す）
+                  if (latestAttachments.length > 0) {
+                    await tx
+                      .update(aiAttachments)
+                      .set({ messageId: userMessageId })
+                      .where(
+                        and(
+                          inArray(aiAttachments.id, latestAttachments.map((attachment) => attachment.id)),
+                          eq(aiAttachments.conversationId, conversationId),
+                          isNull(aiAttachments.messageId),
+                        ),
+                      )
+                  }
+                  await tx.insert(aiMessages).values({
+                    id: assistantMessageId,
+                    conversationId,
+                    role: 'assistant',
+                    content: text,
+                    ...(annotations.length > 0 ? { annotations } : {}),
+                    ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
+                  })
+                })
+                activeCreditReservationPending = false
+                chargeKept = true
+                messagesSaved = true
+                // 初回メッセージでタイトルを設定
+                await db
+                  .update(aiConversations)
+                  .set({ title: stripMentionsToText(lastUserContent).slice(0, 40) })
+                  .where(
+                    and(
+                      eq(aiConversations.id, conversationId),
+                      eq(aiConversations.createdBy, ctx.userId),
+                      isNull(aiConversations.title),
+                    ),
+                  )
+              } catch (e) {
+                // 確かめた後に同じ ID の依頼が先に保存された（同じ ID で同時に送った）ときは、回答は渡しているので返金しない
+                const code = (e as { code?: unknown; cause?: { code?: unknown } } | null)
+                if (requestedMessageId && (code?.code === '23505' || code?.cause?.code === '23505')) {
+                  activeCreditReservationPending = false
+                  chargeKept = true
+                  console.warn('[AI chat] duplicate client message id; keeping the charge:', requestedMessageId)
+                  return
+                }
+                // タイトル更新だけの失敗は保存・課金済みなので成功のままにする
+                if (!messagesSaved) usageError = 'save_failed'
+                await refundPendingActiveCredit()
+                console.error('[AI chat] onFinish DB save failed:', e)
+              }
+            } finally {
+              // 保存・返金の後に予約する。通信が切れた後は after() がすぐ走るため、先に予約すると課金が確定する前の状態で記録され、精算されない
+              scheduleUsageRecord()
             }
           },
         })
         result.mergeIntoDataStream(dataStream)
+        // 画面への送信とは別に最後まで読み切る（onFinish の保存・onError の返金まで終わってから記録を消す）
+        if (requestedMessageId) finishChatGenerationInBackground(requestedMessageId, result.consumeStream())
       } catch (err) {
         // streamText の生成前に失敗すると内側の onError は登録されないため、
         // createDataStreamResponse の外側ハンドラへ渡す前に予約を明示的に返金する。
@@ -697,6 +712,7 @@ export async function POST(req: Request, { params }: RouteContext) {
         scheduleUsageRecord()
         await refundPendingActiveCredit()
         await finishRun({ status: 'failed', error: 'stream_failed' })
+        if (requestedMessageId) await endChatGeneration(requestedMessageId)
         throw err
       }
     },

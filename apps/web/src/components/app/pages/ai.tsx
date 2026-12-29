@@ -36,7 +36,7 @@ import { useCommand } from '@/lib/command-registry'
 import { useOneShotRequest } from '@/lib/one-shot-request'
 import { buildAiRequestBody } from './ai-request-body'
 import { nextAiFocusStep } from './ai-focus-step'
-import { useAiConversationSync } from '@/hooks/use-ai-conversation-sync'
+import { isConnectionLost, useAiConversationSync } from '@/hooks/use-ai-conversation-sync'
 
 // ---- ソースチップ ----
 
@@ -332,7 +332,12 @@ function ChatView({
     id: conversationId,
     initialMessages: toChatMessages(initialMessages),
     experimental_prepareRequestBody: ({ messages, requestBody }) => buildAiRequestBody(messages, requestBody),
-    onFinish: () => {
+    onFinish: (_message, { finishReason }) => {
+      // 終わりの印が無いまま受信が終わった（途中で切れた）。サーバーに続きを確かめる
+      if (finishReason === 'unknown') {
+        conversationSync.lost()
+        return
+      }
       attachments.clearLastSent()
       // 送ったメッセージを、サーバーが保存した内容（添付の期限付きリンクを含む）に置き換える
       void conversationSync.finished()
@@ -340,7 +345,12 @@ function ChatView({
     },
     // 送信に失敗したら、送ろうとした添付を入力欄に戻す（添付し直させない）。
     // 失敗した依頼はサーバーに保存されないため、保存待ちの記録も消す（次にサーバーの内容で置き換えたとき、画面からも消える）
-    onError: () => {
+    onError: error => {
+      // アプリを裏に回すなどで通信が切れただけなら、サーバーは回答を作り続けている。失敗とせず続きを待つ
+      if (isConnectionLost(error)) {
+        conversationSync.lost()
+        return
+      }
       attachments.restoreLastSent()
       // 失敗した依頼は保存されないため、待つのをやめる
       conversationSync.failed()
@@ -365,7 +375,16 @@ function ChatView({
       // 送ったときのプレビューは、保存した添付のリンクに置き換わったので解放する
       attachments.releaseSentPreviews()
     },
+    onResumed: () => {
+      attachments.clearLastSent()
+      void queryClient.invalidateQueries({ queryKey: ['ai-conversations'] })
+    },
+    onIncomplete: attachments.restoreLastSent,
   })
+  // 回答を受信している、または通信が切れて続きを待っている
+  const busy = isLoading || conversationSync.waiting
+  // 通信の切断は続きを待って解決するので、端末の生のエラー文は出さない
+  const sendError = error && !isConnectionLost(error) ? chatErrorMessage(error) : null
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
   const mentions = useAiMemberMentions({ input, setInput, textareaRef })
@@ -380,7 +399,7 @@ function ChatView({
   // モデルの切り替えを保存している間は送らない（保存前に送ると、切り替える前のモデルで回答・課金される）
   const setModel = useSetAiConversationModel(conversationId)
   // 送れるのは、応答の受信中でなく、どの添付も送れる状態のとき（アップロード中・外している途中・失敗した添付があれば送らない）
-  const ready = !isLoading && attachments.blocker === null && !modelUnavailable && !setModel.isPending
+  const ready = !busy && attachments.blocker === null && !modelUnavailable && !setModel.isPending
 
   // 停止は、止めたい依頼（最後の利用者メッセージ。ID は送信時に手元で決めている）を指してサーバーに頼む。通信を切るだけだと、
   // サーバーは最後まで生成して課金・保存する。受け付けられてから応答が終わるまでは「停止中」のままにする
@@ -421,7 +440,7 @@ function ChatView({
         </div>
       )}
 
-      {conversationSync.syncError && !error && (
+      {conversationSync.syncError && !sendError && (
         <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}` }}>
           <InlineError variant="box">
             {t('Could not load the latest conversation. Attachment links may be out of date.')}{' '}
@@ -429,9 +448,14 @@ function ChatView({
           </InlineError>
         </div>
       )}
-      {error && (
+      {conversationSync.incomplete && (
+        <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}` }}>
+          <InlineError variant="box">{t('The connection was lost and the answer could not be completed. Please send it again.')}</InlineError>
+        </div>
+      )}
+      {sendError && (
         <div style={{ padding: `10px ${isMobile ? '16px' : '28px'}`, background: 'var(--red-soft)', borderBottom: '1px solid var(--red-text)', color: 'var(--red-text)', fontSize: 'var(--fs-md)' }}>
-          {t('Error: {message}', { message: chatErrorMessage(error) })}
+          {t('Error: {message}', { message: sendError })}
         </div>
       )}
 
@@ -472,12 +496,12 @@ function ChatView({
               </div>
             </div>
           ))}
-          {isLoading && (
+          {busy && (
             <div style={{ display: 'flex', gap: 12 }}>
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <AiProgress message={messages.at(-1)} stopping={stopping}/>
+              <AiProgress message={messages.at(-1)} stopping={stopping} waiting={conversationSync.waiting}/>
             </div>
           )}
         </div>
@@ -548,7 +572,7 @@ function ChatView({
                 className="icon-btn"
                 aria-label={t('Attach files')}
                 title={t('Attach files')}
-                disabled={isLoading}
+                disabled={busy}
                 onClick={() => fileInputRef.current?.click()}
                 style={{ width: 32, height: 32, borderRadius: 10, flexShrink: 0 }}
               >
@@ -575,10 +599,10 @@ function ChatView({
                 }}
                 placeholder={isMobile ? t('Ask AI…') : t('Type a question (Shift+Enter for a new line)')}
                 rows={1}
-                disabled={isLoading}
+                disabled={busy}
                 style={{ flex: 1, border: 'none', background: 'transparent', resize: 'none', fontSize: 'var(--fs-lg)', color: 'var(--text)', outline: 'none', fontFamily: 'inherit', lineHeight: 1.5, padding: '4px 0', minHeight: 22, maxHeight: 120 }}
               />
-              {isLoading ? (
+              {busy ? (
                 <button
                   type="button"
                   className="icon-btn"
@@ -612,7 +636,7 @@ function ChatView({
           <AiModelPicker
             conversationId={conversationId}
             model={model}
-            disabled={isLoading}
+            disabled={busy}
             changing={setModel.isPending}
             onChange={next => setModel.mutate(next)}
           />

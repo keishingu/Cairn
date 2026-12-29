@@ -96,7 +96,12 @@ function useReadableLabel(label: string): string {
   return shown
 }
 
-export function AiProgress({ message, stopping = false }: { message: Message | undefined; stopping?: boolean }) {
+export function AiProgress({ message, stopping = false, waiting = false }: {
+  message: Message | undefined
+  stopping?: boolean
+  /** 通信が切れ、サーバーが作り続けている回答を待っている（いまの動作は分からない） */
+  waiting?: boolean
+}) {
   const t = useT()
   const parts = message?.role === 'assistant' ? (message.parts ?? []) : []
   const tools = parts.flatMap(part => (part.type === 'tool-invocation' ? [part.toolInvocation] : []))
@@ -107,7 +112,7 @@ export function AiProgress({ message, stopping = false }: { message: Message | u
       : lastPart?.type === 'text' && lastPart.text ? (tools.length > 0 ? 'Putting the results together…' : 'Writing…')
         : thinkingLabel(countRounds(parts)),
   )
-  const label = stopping ? 'Stopping…' : readableLabel
+  const label = stopping ? 'Stopping…' : waiting ? 'Waiting for the rest of the answer…' : readableLabel
 
   const counts = new Map<Activity, number>()
   for (const tool of tools) {

@@ -73,6 +73,11 @@ describe('AI の進み具合の表示', () => {
     expect(screen.getByText('停止しています')).toBeTruthy()
   })
 
+  it('通信が切れて続きを待っている間は、最後に見えていた動作ではなく待っていることを出す', () => {
+    render(<AiProgress message={assistant([step, call('read_file', 'call', '1')])} waiting/>)
+    expect(screen.getByText('回答の続きを待っています')).toBeTruthy()
+  })
+
   it('調べ物をしない回答では「回答を書いています」にする', () => {
     render(<AiProgress message={assistant([step, text('こんにちは')])}/>)
     expect(screen.getByText('回答を書いています')).toBeTruthy()
