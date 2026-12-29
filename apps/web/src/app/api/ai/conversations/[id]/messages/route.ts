@@ -24,6 +24,7 @@ import {
   type AiAttachmentDto,
   type PreparedAttachment,
 } from '@/lib/ai/attachments'
+import { answerMaxSteps } from '@/lib/ai/final-answer-middleware'
 import { AI_RESEARCH_LIMITS } from '@/lib/ai/research'
 import { createResearchTools } from '@/lib/ai/research-tools'
 import { summarizeChatCacheUsage } from '@/lib/ai/cache-usage'
@@ -524,8 +525,9 @@ export async function POST(req: Request, { params }: RouteContext) {
         if (ragSources.length > 0) {
           dataStream.writeMessageAnnotation({ type: 'rag-sources', sources: ragSources })
         }
+        const stepLimit = skill ? AI_RESEARCH_LIMITS.skillToolSteps : AI_RESEARCH_LIMITS.toolSteps
         const result = streamText({
-          model: chatLanguageModel(chatModel),
+          model: chatLanguageModel(chatModel, { stepLimit, answerBy: requestStartedAt + AI_RESEARCH_LIMITS.answerAfterMs }),
           // stable は先頭の system、dynamic は最新の利用者メッセージの末尾に入れる（キャッシュの区切り。system-prompt.ts）
           messages: buildChatModelMessages(systemPrompt, messages),
           tools: {
@@ -534,7 +536,7 @@ export async function POST(req: Request, { params }: RouteContext) {
             ...(skill ? createProposalTools(ctx, conversationId, { allowed: skill.writeActions }) : {}),
             ...(hasWebSearch ? { webSearch: webSearchTool } : {}),
           },
-          maxSteps: skill ? AI_RESEARCH_LIMITS.skillToolSteps : AI_RESEARCH_LIMITS.toolSteps,
+          maxSteps: answerMaxSteps(stepLimit),
           onStepFinish: (step) => {
             completedSteps.push(step)
           },

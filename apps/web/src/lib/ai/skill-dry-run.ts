@@ -14,6 +14,7 @@ import { resolveUploadEntitlements } from '@/lib/billing/entitlements'
 import { isBillingEnabled } from '@/lib/billing/is-billing-enabled'
 import type { AuthContext } from '@/lib/get-auth-context'
 import { apiKeyEnvForChatModel, chatLanguageModel } from './client'
+import { answerMaxSteps } from './final-answer-middleware'
 import type { PendingActionDisplay } from './pending-actions'
 import { createProposalTools, type DryRunProposal } from './proposal-tools'
 import { AI_RESEARCH_LIMITS } from './research'
@@ -121,7 +122,10 @@ export async function dryRunSkill(ctx: AuthContext, id: string, request: string)
   try {
     const now = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', dateStyle: 'full', timeStyle: 'short' })
     const result = await generateText({
-      model: chatLanguageModel(workspace.aiChatModel),
+      model: chatLanguageModel(workspace.aiChatModel, {
+        stepLimit: AI_RESEARCH_LIMITS.skillToolSteps,
+        answerBy: startedAt + AI_RESEARCH_LIMITS.answerAfterMs,
+      }),
       messages: buildChatModelMessages(
         buildChatSystemPrompt({
           now,
@@ -137,7 +141,7 @@ export async function dryRunSkill(ctx: AuthContext, id: string, request: string)
         ...createResearchTools(ctx),
         ...createProposalTools(ctx, null, { allowed: skill.writeActions, dryRun }),
       },
-      maxSteps: AI_RESEARCH_LIMITS.skillToolSteps,
+      maxSteps: answerMaxSteps(AI_RESEARCH_LIMITS.skillToolSteps),
     })
     const toolResults = result.steps.flatMap((step) => step.toolResults)
     const evidence = collectEvidence(toolResults.map((toolResult) => toolResult.result as unknown))

@@ -13,6 +13,7 @@ import { useAiMemberMentions } from '../ai-member-mentions'
 import { PendingAttachmentChips, SentAttachments, toDisplayAttachments } from '../ai-attachments'
 import { useAiChatAllowed } from '@/hooks/use-ai-chat-access'
 import { useAiAttachments } from '@/hooks/use-ai-attachments'
+import { AiProgress } from '../ai-progress'
 import { AiModelPicker, isConversationModelUnavailable } from '../ai-model-picker'
 import { useWorkspaceSettings } from '@/lib/use-workspace-settings'
 import type { AiChatModel } from '@cairn/shared'
@@ -469,9 +470,7 @@ function ChatView({
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <div style={{ paddingTop: 6, color: 'var(--text-3)', fontSize: 'var(--fs-md)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <TypingDots/> {t('Thinking…')}
-              </div>
+              <AiProgress message={messages.at(-1)}/>
             </div>
           )}
         </div>
