@@ -212,6 +212,9 @@ export const patchProfileAttributesSchema = z.object({
 })
 
 // /ai の会話で使うモデルを切り替える（PATCH /api/ai/conversations/[id]）
+/** 生成中の回答を止める。messageId は止める依頼（利用者のメッセージ）の ID */
+export const stopAiMessageSchema = z.object({ messageId: z.string().uuid() })
+
 export const patchAiConversationSchema = z.object({
   model: z.enum(AI_CHAT_MODELS),
 })

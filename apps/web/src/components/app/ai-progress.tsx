@@ -52,13 +52,13 @@ function activityOf(toolName: string): Activity {
   return toolName.startsWith('propose_') ? 'drafts' : (TOOL_ACTIVITY[toolName] ?? 'other')
 }
 
-export function AiProgress({ message }: { message: Message | undefined }) {
+export function AiProgress({ message, stopping = false }: { message: Message | undefined; stopping?: boolean }) {
   const t = useT()
   const parts = message?.role === 'assistant' ? (message.parts ?? []) : []
   const tools = parts.flatMap(part => (part.type === 'tool-invocation' ? [part.toolInvocation] : []))
   const running = tools.findLast(tool => tool.state !== 'result')
   const lastPart = parts.at(-1)
-  const label = running
+  const label = stopping ? 'Stopping…' : running
     ? CURRENT_LABEL[activityOf(running.toolName)]
     : lastPart?.type === 'text' && lastPart.text ? 'Writing…' : 'Thinking…'
 

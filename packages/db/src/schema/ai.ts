@@ -60,6 +60,9 @@ export const aiConversations = pgTable(
     title: text('title'),
     // 会話で選んだモデル。null は旧データで、ワークスペースの既定モデル（workspaces.ai_chat_model）を使う
     model: text('model'),
+    // 利用者が停止ボタンを押した依頼のメッセージ ID。回答を生成している関数が読んで止める。
+    // 依頼は回答の後に保存するため ai_messages にまだ無く、FK は張れない
+    stopRequestedMessageId: uuid('stop_requested_message_id'),
     createdBy: uuid('created_by')
       .notNull()
       .references(() => profiles.id),
@@ -321,7 +324,7 @@ export const aiAutomationRuns = pgTable(
 ).enableRLS()
 
 export type AiChatUsageStatus = 'success' | 'failed'
-export type AiChatUsageError = 'stream_failed' | 'save_failed' | 'credit_reservation_failed' | 'skill_run_rejected'
+export type AiChatUsageError = 'stream_failed' | 'save_failed' | 'credit_reservation_failed' | 'skill_run_rejected' | 'stopped_by_user'
 
 export interface AiChatUsageStep {
   inputTokens: number

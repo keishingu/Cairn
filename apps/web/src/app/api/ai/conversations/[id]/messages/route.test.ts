@@ -591,6 +591,45 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect(record.steps).toHaveLength(2)
     })
 
+    it('停止ボタンで止めた依頼は、そこまでの回答を保存し、見積もりを下回らない額で成功として記録する', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        mockIsBillingEnabled.mockReturnValue(true)
+        mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
+        mockReserveCredits.mockResolvedValue(true)
+        mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+        const messageId = '44444444-4444-4444-8444-444444444444'
+        queueDbResults('gpt-5')
+        // 依頼の ID は未使用。その後の確認で、この依頼の停止が求められている
+        dbSelectResults.push([], [{ messageId }])
+        const { POST } = await import('./route')
+        const response = await POST(
+          new Request('http://localhost/api/ai/conversations/conv/messages', {
+            method: 'POST',
+            body: JSON.stringify({ messages: [{ role: 'user', content: '質問' }], messageId }),
+          }),
+          { params: Promise.resolve({ id: 'conv-1' }) },
+        )
+        await response.text()
+        const options = mockStreamText.mock.calls[0]![0] as StreamOptions & {
+          experimental_transform: (input: { stopStream: () => void }) => TransformStream
+        }
+        const stopStream = vi.fn()
+        const reader = options.experimental_transform({ stopStream }).readable.getReader()
+        void reader.read()
+        await vi.advanceTimersByTimeAsync(2_000)
+        expect(stopStream).toHaveBeenCalledTimes(1)
+
+        await options.onFinish({ text: '途中', steps: [stepWithTools(100, 10, [])] })
+
+        const record = recordedRecord()
+        expect(record).toMatchObject({ status: 'success', error: 'stopped_by_user', charged: true, stopped: true })
+        expect(buildChatUsageRow(record).creditsCharged).toBe(chatRequestCredits('gpt-5'))
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('クレジットの予約に失敗した 402 でも、credit_reservation_failed の行をステップなしで記録する', async () => {
       mockIsBillingEnabled.mockReturnValue(true)
       mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })

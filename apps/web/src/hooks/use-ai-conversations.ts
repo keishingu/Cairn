@@ -70,6 +70,23 @@ export function useCreateAiConversation(onCreated: (conversation: ConversationDt
   })
 }
 
+/** 生成中の回答を止める。止まるとサーバーがそこまでの回答を保存し、応答の受信が終わる。止められなければトーストで知らせる */
+export function useStopAiMessage(conversationId: string) {
+  const t = useT()
+  return useMutation({
+    mutationFn: async (messageId: string) => readJson<{ ok: true }>(
+      await fetchWithAuth(`/api/ai/conversations/${conversationId}/stop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messageId }),
+      }),
+      t('Could not stop the answer'),
+      t,
+    ),
+    onError: error => toast.error(error.message),
+  })
+}
+
 /** 会話で使うモデルを切り替える。以降の依頼から反映される。失敗したら理由をトーストで知らせ、表示中のモデルは変えない */
 export function useSetAiConversationModel(conversationId: string) {
   const t = useT()
