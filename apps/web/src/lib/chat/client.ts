@@ -604,6 +604,17 @@ export function useSendChannelMessage(
   })
 }
 
+/** 開いていないチャンネルへ投稿する（AI の回答を送るなど）。表示中のチャットの送信は useSendChannelMessage を使う */
+export function usePostToChannel() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ channelId, content }: { channelId: string; content: string }) => postChannelMessage(channelId, { content }),
+    onSuccess: (_message, { channelId }) => {
+      void queryClient.invalidateQueries({ queryKey: chatQueryKeys.messages(channelId) })
+    },
+  })
+}
+
 export function useMarkChannelRead() {
   const queryClient = useQueryClient()
   return useMutation({

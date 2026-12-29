@@ -14,15 +14,22 @@ import { useWorkspacePermissions } from '@/hooks/use-current-user'
 interface CreateTaskModalProps {
   onClose: () => void
   channel?: CreateTaskChannel
+  initialTitle?: string
+  /** 渡したときだけ説明の欄を出す（AI の回答からタスクを作るとき） */
+  initialDescription?: string
 }
+
+/** タスク作成 API（createTaskSchema）の説明の上限 */
+const TASK_DESCRIPTION_MAX_LENGTH = 10_000
 
 export type CreateTaskChannel = { id: string; name: string; isPrivate: boolean }
 
-export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
+export const CreateTaskModal = ({ onClose, channel, initialTitle = '', initialDescription }: CreateTaskModalProps) => {
   const t = useT()
   const projectSelectId = React.useId()
   const queryClient = useQueryClient()
-  const [title, setTitle] = React.useState('')
+  const [title, setTitle] = React.useState(initialTitle)
+  const [description, setDescription] = React.useState(initialDescription ?? '')
   const [projectId, setProjectId] = React.useState('')
   const [priority, setPriority] = React.useState<TaskDto['priority']>('medium')
   const [dueDate, setDueDate] = React.useState('')
@@ -38,7 +45,7 @@ export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
   })
 
   const mutation = useMutation({
-    mutationFn: async (data: { title: string; projectId?: string; channelId?: string; priority: string; dueDate?: string; assigneeId?: string }) => {
+    mutationFn: async (data: { title: string; description?: string; projectId?: string; channelId?: string; priority: string; dueDate?: string; assigneeId?: string }) => {
       const res = await fetchWithAuth('/api/tasks', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -56,11 +63,14 @@ export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
     },
   })
 
+  const descriptionTooLong = description.length > TASK_DESCRIPTION_MAX_LENGTH
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!title.trim()) return
+    if (!title.trim() || descriptionTooLong) return
     mutation.mutate({
       title: title.trim(),
+      ...(description.trim() ? { description: description.trim() } : {}),
       ...(channel ? { channelId: channel.id } : projectId ? { projectId } : {}),
       priority,
       ...(dueDate ? { dueDate } : {}),
@@ -68,7 +78,9 @@ export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
     })
   }
 
-  const errorMessage = mutation.isError ? t('Could not create the task. Please try again.') : undefined
+  const errorMessage = mutation.isError ? t('Could not create the task. Please try again.') : descriptionTooLong
+    ? t('Shorten the text to {max} characters or fewer (now {count})', { max: TASK_DESCRIPTION_MAX_LENGTH, count: description.length })
+    : undefined
 
   return (
     <TaskDialog
@@ -79,7 +91,7 @@ export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
       submitLabel={t('Add')}
       submittingLabel={t('Adding...')}
       isSubmitting={mutation.isPending}
-      submitDisabled={!title.trim() || (!channel && isGuest && !projectId)}
+      submitDisabled={!title.trim() || descriptionTooLong || (!channel && isGuest && !projectId)}
       disableClose={mutation.isPending}
       {...(errorMessage ? { errorMessage } : {})}
     >
@@ -100,7 +112,28 @@ export const CreateTaskModal = ({ onClose, channel }: CreateTaskModalProps) => {
           <ProjectSelectField id={projectSelectId} value={projectId} onChange={setProjectId} projects={projects} isGuest={isGuest}/>
         )}
       />
+      {initialDescription !== undefined && <DescriptionField value={description} onChange={setDescription}/>}
     </TaskDialog>
+  )
+}
+
+const DescriptionField = ({ value, onChange }: { value: string; onChange: (value: string) => void }) => {
+  const t = useT()
+  const id = React.useId()
+  const fieldInputStyle = useFieldInputStyle()
+  const labelStyle = useFieldLabelStyle()
+  return (
+    <div>
+      <label htmlFor={id} style={labelStyle}>{t('Task description')}</label>
+      <textarea
+        id={id}
+        className="form-control"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        rows={6}
+        style={{ ...fieldInputStyle(false), height: 'auto', paddingTop: 8, paddingBottom: 8, resize: 'vertical', lineHeight: 1.6 }}
+      />
+    </div>
   )
 }
 
