@@ -2115,7 +2115,8 @@ export default function ChatThreadScreen() {
                     onCancel={() => offlineQueue.cancel(item.message.id)}
                   />
                 ) : (
-                  <>
+                  // inverted の行は column-reverse になるため、View で包まないと線がメッセージの下に出る
+                  <View>
                   {item.message.id === firstUnreadMessageId && (
                     <View accessible accessibilityLabel={t('Unread from here')} style={styles.unreadDivider}>
                       <View style={[styles.unreadDividerLine, { backgroundColor: palette.accent }]} />
@@ -2155,7 +2156,7 @@ export default function ChatThreadScreen() {
                       />
                     </SwipeToReply>
                   </View>
-                  </>
+                  </View>
                 )
               }
               contentContainerStyle={styles.list}
