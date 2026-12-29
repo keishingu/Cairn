@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AiAnswerActions } from './ai-answer-actions'
+import { extractMentionIds, hasGroupMention } from '@/lib/chat/mentions'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 
 const permissions = vi.hoisted(() => ({ canWrite: true, isGuest: false }))
@@ -51,6 +52,16 @@ describe('AI の回答への操作', () => {
     expect(posts()).toHaveLength(1)
     expect(posts()[0]![0]).toBe('/api/channels/thread/messages')
     expect(JSON.parse(posts()[0]![1]!.body as string).content).toBe('担当は @山田 です')
+  })
+
+  it('入れ子にした記法でも、全員へのメンションなどを残さない', async () => {
+    setup('確認 <@x|<@all>> と <@a|<@b|<@all>>>')
+    fireEvent.click(screen.getByRole('button', { name: 'チャットに送る' }))
+    await screen.findByRole('option', { name: '全体' })
+    const value = (screen.getByLabelText(/本文/) as HTMLTextAreaElement).value
+    expect(value).toContain('確認')
+    expect(hasGroupMention(value)).toBe(false)
+    expect(extractMentionIds(value)).toEqual([])
   })
 
   it('投稿に失敗したらエラーを出し、直した内容を残す', async () => {

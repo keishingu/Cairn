@@ -16,6 +16,12 @@ import { CreateTaskModal } from './pages/create-task-modal'
 // 幅の狭いスマホでも3つが1行に収まるよう、左右の余白を詰める
 const BUTTON_STYLE = { padding: '0 8px' }
 
+/** 記法を1回だけ外すと、入れ子（`<@x|<@all>>`）の中身が有効なメンションとして残るため、無くなるまで繰り返す */
+function answerText(content: string): string {
+  const next = stripMentionsToText(content)
+  return next === content ? content.trim() : answerText(next)
+}
+
 /** AI の回答の下に並べる操作。投稿・作成は確認の画面を開くだけで、利用者が送るまで何も起きない。 */
 export const AiAnswerActions = ({ content }: { content: string }) => {
   const t = useT()
@@ -23,7 +29,7 @@ export const AiAnswerActions = ({ content }: { content: string }) => {
   const { canWrite } = useWorkspacePermissions()
   const [dialog, setDialog] = React.useState<'send' | 'task' | null>(null)
   // メンバーの記法（`<@userId|名前>`）のまま渡すと、読めないうえ、投稿したときに相手へ通知が飛ぶ
-  const text = stripMentionsToText(content).trim()
+  const text = answerText(content)
   if (!text) return null
   const close = () => setDialog(null)
 
