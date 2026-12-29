@@ -56,15 +56,22 @@ export function createResearchTools(ctx: AuthContext) {
   return {
     list_projects: tool({
       description:
-        '権限内のプロジェクトを列挙し、期限・メンバー数・未完了/期限超過タスク数を確認します。横断調査では最初に使用してください。',
+        '権限内のプロジェクトを列挙し、タグ（活動の種類など）・期限・メンバー数・未完了/期限超過タスク数を確認します。件数に上限があるため、タグで探すときは一覧から拾わずtagNamesかonlyTaggedで絞ってください。横断調査では最初に使用してください。',
       parameters: z.object({
         includeArchived: z.boolean().nullable().describe('アーカイブ済みを含めるか。既定はfalse。指定しない場合はnull'),
+        tagNames: z
+          .array(z.string().trim().min(1).max(20))
+          .nullable()
+          .describe('このいずれかを名前に含むタグが付いたプロジェクトに絞る（部分一致・OR）。未指定ならnull'),
+        onlyTagged: z.boolean().nullable().describe('タグが1つ以上付いたプロジェクトだけに絞るか。既定はfalse。指定しない場合はnull'),
         limit: nullableRequestedLimit.describe('指定しない場合はnull'),
       }),
-      execute: ({ includeArchived, limit }) =>
+      execute: ({ includeArchived, tagNames, onlyTagged, limit }) =>
         safely(() =>
           listResearchProjects(ctx, {
             includeArchived: includeArchived ?? undefined,
+            tagNames: tagNames ?? undefined,
+            onlyTagged: onlyTagged ?? undefined,
             limit: limit ?? undefined,
           }),
         ),
@@ -222,7 +229,7 @@ export function createResearchTools(ctx: AuthContext) {
 
     get_member_history: tool({
       description:
-        'メンバーの経歴（参加プロジェクト・プロジェクトの役割・期間・ステータス・各プロジェクトの添付ファイル）を最大50人まとめて取得します。経歴の比較表は、list_membersで対象を決めてからこれを1回呼んで作ってください。添付ファイルは参加者ごとではなくprojectFilesにプロジェクト単位で1回だけ入ります。1プロジェクトあたりの件数は返すプロジェクト数に応じて10〜50件（新しい順）で、appliedFilters.maxFilesPerProjectが今回の上限、filesTruncatedがtrueなら古いファイルが残っています。添付ファイルの本文はread_fileで読みます。',
+        'メンバーの経歴（参加プロジェクト・プロジェクトの役割・期間・ステータス・タグ・各プロジェクトの添付ファイル）を最大50人まとめて取得します。経歴の比較表は、list_membersで対象を決めてからこれを1回呼んで作ってください。添付ファイルは参加者ごとではなくprojectFilesにプロジェクト単位で1回だけ入ります。1プロジェクトあたりの件数は返すプロジェクト数に応じて10〜50件（新しい順）で、appliedFilters.maxFilesPerProjectが今回の上限、filesTruncatedがtrueなら古いファイルが残っています。添付ファイルの本文はread_fileで読みます。',
       parameters: z.object({
         userIds: z.array(z.string().uuid()).describe('list_members等で取得したユーザーID。最大50人（超えた分は返さずtruncatedになります）'),
         includeFiles: z.boolean().nullable().describe('各プロジェクトの添付ファイル一覧を含めるか。既定はtrue。指定しない場合はnull'),

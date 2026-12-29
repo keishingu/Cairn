@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { createProjectSchema } from '@cairn/shared'
 import type { ProfileAttributeColor, ProjectTagDto } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
+import { getProjectTagsByProjectIds } from '@/lib/project-tags'
 import { requireRole } from '@/lib/permissions'
 import { workspaceMemberDisplayName } from '@/lib/workspace-member-display-name'
 import { hasTaskChannelSchema } from '@/lib/tasks/schema-readiness'
@@ -53,8 +54,8 @@ export async function GET() {
 
   try {
     const { db } = await import('@cairn/db')
-    const { projects, projectStatuses, projectMembers, tasks, channels, channelMembers, messages, userBlocks, profiles, workspaceMembers, activeWorkspaceMembers, projectTags, tags } = await import('@cairn/db')
-    const { eq, count, and, inArray, isNull, desc, asc } = await import('drizzle-orm')
+    const { projects, projectStatuses, projectMembers, tasks, channels, channelMembers, messages, userBlocks, profiles, workspaceMembers, activeWorkspaceMembers } = await import('@cairn/db')
+    const { eq, count, and, inArray, isNull, desc } = await import('drizzle-orm')
     const { sql } = await import('drizzle-orm')
     const channelSchemaReady = await hasTaskChannelSchema(db)
 
@@ -96,7 +97,7 @@ export async function GET() {
     visibleProjectIds = rows.map(r => r.id)
     if (visibleProjectIds.length === 0) return NextResponse.json([])
 
-    const [counts, memberRows, userMemberRows, taskRows, tagRows, latestMessageRows] = await Promise.all([
+    const [counts, memberRows, userMemberRows, taskRows, tagsByProject, latestMessageRows] = await Promise.all([
       db
         .select({ projectId: projectMembers.projectId, n: count() })
         .from(projectMembers)
@@ -137,12 +138,7 @@ export async function GET() {
           ? and(inArray(tasks.projectId, visibleProjectIds), taskChannelVisibilityCondition(ctx.userId))
           : inArray(tasks.projectId, visibleProjectIds))
         .groupBy(tasks.projectId),
-      db
-        .select({ projectId: projectTags.projectId, id: tags.id, name: tags.name, color: tags.color })
-        .from(projectTags)
-        .innerJoin(tags, eq(projectTags.tagId, tags.id))
-        .where(inArray(projectTags.projectId, visibleProjectIds))
-        .orderBy(asc(tags.name)),
+      getProjectTagsByProjectIds(visibleProjectIds),
       db
         .selectDistinctOn([channels.projectId], {
           projectId: channels.projectId,
@@ -196,13 +192,6 @@ export async function GET() {
     const userProjectRoleMap = new Map(userMemberRows.map(r => [r.projectId, r.role]))
     const taskMap = new Map(taskRows.map(r => [r.projectId, { total: Number(r.total), completed: Number(r.completed) }]))
 
-    const tagsMap = new Map<string, ProjectTagDto[]>()
-    for (const { projectId, id, name, color } of tagRows) {
-      const projectTagList = tagsMap.get(projectId) ?? []
-      projectTagList.push({ id, name, color: color as ProfileAttributeColor })
-      tagsMap.set(projectId, projectTagList)
-    }
-
     const result: ProjectDto[] = rows.map(r => {
       const myRole = userProjectRoleMap.get(r.id)
       return {
@@ -225,7 +214,7 @@ export async function GET() {
         coverPhotoUrl: r.coverPhotoUrl ?? null,
         location: r.location ?? null,
         placeId: r.placeId ?? null,
-        tags: tagsMap.get(r.id) ?? [],
+        tags: tagsByProject.get(r.id) ?? [],
         latestMessage: latestMessageMap.get(r.id) ?? null,
       }
     })

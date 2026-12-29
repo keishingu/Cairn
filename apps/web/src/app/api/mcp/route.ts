@@ -63,7 +63,7 @@ const mcpHandler = createMcpHandler(
       'list_projects',
       {
         title: 'List projects',
-        description: 'List projects visible to the current Cairn user in the token workspace.',
+        description: 'List projects visible to the current Cairn user in the token workspace, including their status and tags (e.g. type of activity).',
         inputSchema: z.object({}),
         annotations: { readOnlyHint: true },
       },
@@ -74,7 +74,7 @@ const mcpHandler = createMcpHandler(
       'get_project',
       {
         title: 'Get project',
-        description: 'Get one Cairn project, including its project channel ID.',
+        description: 'Get one Cairn project, including its tags and project channel ID.',
         inputSchema: z.object({ projectId: z.uuid() }),
         annotations: { readOnlyHint: true },
       },
@@ -427,7 +427,7 @@ const mcpHandler = createMcpHandler(
       {
         title: 'Get member history',
         description:
-          'Get the project history of up to 50 members at once: projects they joined, project roles, periods, statuses and files attached to each project. Files are listed once per project in projectFiles (newest first, 10-50 per project depending on how many projects are returned; filesTruncated means older files remain). Read file bodies with read_file.',
+          'Get the project history of up to 50 members at once: projects they joined, project roles, periods, statuses, tags and files attached to each project. Files are listed once per project in projectFiles (newest first, 10-50 per project depending on how many projects are returned; filesTruncated means older files remain). Read file bodies with read_file.',
         inputSchema: z.object({
           userIds: z.array(z.uuid()).min(1).max(50),
           includeFiles: z.boolean().optional(),

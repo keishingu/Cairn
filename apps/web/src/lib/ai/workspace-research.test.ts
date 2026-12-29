@@ -25,6 +25,11 @@ vi.mock('@/lib/access/membership', () => ({ getWorkspaceRole: mockGetWorkspaceRo
 vi.mock('@/lib/permissions', () => ({
   getGuestVisibleProjectIds: mockGetGuestVisibleProjectIds,
 }))
+vi.mock('@/lib/project-tags', () => ({
+  getProjectTagsByProjectIds: vi.fn(async (ids: string[]) =>
+    new Map(ids.map((id) => [id, [{ id: 'tag', name: 'アイスクライミング', color: 'blue' }]])),
+  ),
+}))
 vi.mock('@/lib/ai/search-chunks', () => ({ searchChunks: vi.fn() }))
 vi.mock('@/lib/tasks/schema-readiness', () => ({ hasTaskChannelSchema: mockHasTaskChannelSchema }))
 vi.mock('@/lib/tasks/visibility', () => ({ taskChannelVisibilityCondition: mockTaskChannelVisibilityCondition }))
@@ -38,6 +43,11 @@ vi.mock('@cairn/db', () => ({
     archived: 'projects.archived',
     updatedAt: 'projects.updatedAt',
   },
+  projectStatuses: { id: 'projectStatuses.id', name: 'projectStatuses.name' },
+  projectMembers: { projectId: 'projectMembers.projectId', userId: 'projectMembers.userId' },
+  activeWorkspaceMembers: { workspaceId: 'activeWorkspaceMembers.workspaceId', userId: 'activeWorkspaceMembers.userId' },
+  projectTags: { projectId: 'projectTags.projectId', tagId: 'projectTags.tagId' },
+  tags: { id: 'tags.id', workspaceId: 'tags.workspaceId', name: 'tags.name' },
   profiles: {
     id: 'profiles.id',
     displayName: 'profiles.displayName',
@@ -61,6 +71,7 @@ vi.mock('@cairn/db', () => ({
 }))
 vi.mock('drizzle-orm', () => ({
   and: vi.fn(() => 'and'),
+  count: vi.fn(() => 'count'),
   eq: vi.fn(() => 'eq'),
   gte: vi.fn(() => 'gte'),
   inArray: vi.fn(() => 'inArray'),
@@ -101,6 +112,33 @@ describe('AI横断調査の認可', () => {
     const { listResearchProjects, ResearchAccessError } = await import('./workspace-research')
     await expect(listResearchProjects(ctx())).rejects.toBeInstanceOf(ResearchAccessError)
     expect(mockDbSelect).not.toHaveBeenCalled()
+  })
+
+  test('プロジェクト一覧にタグ名を含め、タグの絞り込みは件数の上限で切る前に行う', async () => {
+    const list = chain([{
+      id: PROJECT_ID,
+      title: '湯川',
+      status: null,
+      startDate: null,
+      endDate: null,
+      archived: false,
+      updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+      totalCount: 1,
+    }])
+    // 絞り込みのサブクエリが、一覧のクエリより先に組み立てられる
+    mockDbSelect.mockReturnValueOnce(chain([])).mockReturnValueOnce(list)
+    mockDbSelect.mockImplementation(() => chain([]))
+    const { listResearchProjects } = await import('./workspace-research')
+
+    const result = await listResearchProjects(ctx(), { tagNames: [' アイス ', ''], onlyTagged: true })
+
+    const { tags } = await import('@cairn/db')
+    const { eq, inArray } = await import('drizzle-orm')
+    expect(result.items[0]?.tags).toEqual(['アイスクライミング'])
+    expect(result.appliedFilters).toMatchObject({ tagNames: ['アイス'], onlyTagged: true })
+    expect(eq).toHaveBeenCalledWith(tags.workspaceId, WORKSPACE_ID)
+    expect(inArray).toHaveBeenCalledWith('projects.id', expect.anything())
+    mockDbSelect.mockReset()
   })
 
   test('guestは未参加プロジェクトのタスクを取得できない', async () => {

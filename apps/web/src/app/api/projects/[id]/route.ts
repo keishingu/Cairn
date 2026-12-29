@@ -6,6 +6,7 @@ import { groupAttachmentPathsByBucket } from '@/lib/attachments'
 import { patchProjectSchema } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireProjectAccess, requireRole } from '@/lib/permissions'
+import { getProjectTagsByProjectIds } from '@/lib/project-tags'
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -50,8 +51,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       .limit(1)
 
     if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    const tagsByProject = await getProjectTagsByProjectIds([project.id])
     return NextResponse.json({
       ...project,
+      tags: tagsByProject.get(project.id) ?? [],
       statusName: project.statusName ?? null,
       statusColor: project.statusColor ?? null,
       channelId: project.channelId ?? null,

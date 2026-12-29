@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { AuthContext } from '@/lib/get-auth-context'
+import { getProjectTagsByProjectIds } from '@/lib/project-tags'
 import { getWorkspaceRole } from '@/lib/access/membership'
 import { getGuestVisibleProjectIds } from '@/lib/permissions'
 import { hydrateMentions } from '@/lib/chat/mentions'
@@ -70,6 +71,7 @@ export interface ResearchProject {
   id: string
   title: string
   status: string | null
+  tags: string[]
   startDate: string | null
   endDate: string | null
   archived: boolean
@@ -83,11 +85,20 @@ export interface ResearchProject {
 
 export async function listResearchProjects(
   ctx: AuthContext,
-  input: { limit?: number | undefined; includeArchived?: boolean | undefined } = {},
+  input: {
+    limit?: number | undefined
+    includeArchived?: boolean | undefined
+    tagNames?: string[] | undefined
+    onlyTagged?: boolean | undefined
+  } = {},
 ) {
   const scope = await resolveScope(ctx)
   const limit = clampResearchLimit(input.limit, AI_RESEARCH_LIMITS.projects)
   const includeArchived = input.includeArchived ?? false
+  const onlyTagged = input.onlyTagged ?? false
+  const tagNames = [
+    ...new Set((input.tagNames ?? []).map((name) => name.trim()).filter(Boolean)),
+  ]
   if (scope.guestProjectIds?.length === 0) {
     return {
       ok: true as const,
@@ -95,7 +106,7 @@ export async function listResearchProjects(
       returnedCount: 0,
       totalCount: 0,
       truncated: false,
-      appliedFilters: { includeArchived, limit },
+      appliedFilters: { includeArchived, tagNames, onlyTagged, limit },
     }
   }
 
@@ -105,15 +116,36 @@ export async function listResearchProjects(
     projectMembers,
     projects,
     projectStatuses,
+    projectTags,
+    tags,
     tasks,
   } = await import('@cairn/db')
-  const { and, count, eq, inArray, sql } = await import('drizzle-orm')
+  const { and, count, eq, inArray, or, sql } = await import('drizzle-orm')
   const taskVisibility = await hasTaskChannelSchema(db)
     ? taskChannelVisibilityCondition(ctx.userId)
     : undefined
   const conditions = [eq(projects.workspaceId, ctx.workspaceId)]
   if (!includeArchived) conditions.push(eq(projects.archived, false))
   if (scope.guestProjectIds) conditions.push(inArray(projects.id, scope.guestProjectIds))
+  if (onlyTagged || tagNames.length > 0) {
+    // 「アイス」で「アイスクライミング」にも当たるよう部分一致。件数の上限で切る前に絞る
+    conditions.push(
+      inArray(
+        projects.id,
+        db
+          .select({ projectId: projectTags.projectId })
+          .from(projectTags)
+          .innerJoin(tags, eq(projectTags.tagId, tags.id))
+          .where(
+            and(
+              eq(tags.workspaceId, ctx.workspaceId),
+              // tagNames が空なら or() は undefined になり、タグ付き全件に当たる
+              or(...tagNames.map((name) => sql`strpos(lower(${tags.name}), lower(${name})) > 0`)),
+            ),
+          ),
+      ),
+    )
+  }
 
   const rows = await db
     .select({
@@ -141,7 +173,7 @@ export async function listResearchProjects(
       returnedCount: 0,
       totalCount: 0,
       truncated: false,
-      appliedFilters: { includeArchived, limit },
+      appliedFilters: { includeArchived, tagNames, onlyTagged, limit },
     }
   }
 
@@ -151,7 +183,7 @@ export async function listResearchProjects(
     month: '2-digit',
     day: '2-digit',
   }).format(new Date())
-  const [memberRows, taskRows] = await Promise.all([
+  const [memberRows, taskRows, tagsByProject] = await Promise.all([
     db
       .select({ projectId: projectMembers.projectId, memberCount: count() })
       .from(projectMembers)
@@ -178,6 +210,7 @@ export async function listResearchProjects(
         taskVisibility,
       ))
       .groupBy(tasks.projectId),
+    getProjectTagsByProjectIds(projectIds),
   ])
   const members = new Map(memberRows.map((row) => [row.projectId, Number(row.memberCount)]))
   const taskCounts = new Map(
@@ -198,6 +231,7 @@ export async function listResearchProjects(
       id: row.id,
       title: row.title,
       status: row.status ?? null,
+      tags: (tagsByProject.get(row.id) ?? []).map((tag) => tag.name),
       startDate: row.startDate,
       endDate: row.endDate,
       archived: row.archived,
@@ -217,7 +251,7 @@ export async function listResearchProjects(
     returnedCount: items.length,
     totalCount,
     truncated: isResearchTruncated(totalCount, items.length),
-    appliedFilters: { includeArchived, limit },
+    appliedFilters: { includeArchived, tagNames, onlyTagged, limit },
   }
 }
 

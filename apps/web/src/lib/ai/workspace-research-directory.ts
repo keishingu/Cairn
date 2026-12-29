@@ -10,6 +10,7 @@ import { buildMentionNameMap } from '@/lib/chat/mention-name-map'
 import { readFileContent } from '@/lib/files/read-file-content'
 import { isWorkspaceAdmin } from '@/lib/permissions'
 import { getProfileAttributesByUserIds } from '@/lib/profile-attributes'
+import { getProjectTagsByProjectIds } from '@/lib/project-tags'
 import { workspaceMemberDisplayName } from '@/lib/workspace-member-display-name'
 import {
   AI_RESEARCH_LIMITS,
@@ -503,6 +504,7 @@ export interface ResearchMemberHistoryProject {
   projectId: string
   title: string
   status: string | null
+  tags: string[]
   role: ProjectMemberRole
   roleId: string | null
   roleName: string
@@ -662,7 +664,10 @@ export async function getResearchMemberHistory(
     list.push(file)
     filesByProject.set(file.projectId, list)
   }
-  const attributes = await getProfileAttributesByUserIds(ctx.workspaceId, visibleIds)
+  const [attributes, tagsByProject] = await Promise.all([
+    getProfileAttributesByUserIds(ctx.workspaceId, visibleIds),
+    getProjectTagsByProjectIds(projectIds),
+  ])
 
   let anyTruncated = requestedIds.length > userIds.length
   const items: ResearchMemberHistory[] = visibleMembers.map((member) => {
@@ -678,6 +683,7 @@ export async function getResearchMemberHistory(
         projectId: row.projectId,
         title: row.title,
         status: row.status ?? null,
+        tags: (tagsByProject.get(row.projectId) ?? []).map((tag) => tag.name),
         role: row.role,
         roleId: row.roleId ?? null,
         roleName: row.roleName ?? LEGACY_PROJECT_ROLE_NAMES[row.role],
