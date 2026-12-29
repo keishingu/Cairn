@@ -319,6 +319,30 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     expect(mockGeneration.finishChatGenerationInBackground).toHaveBeenCalledWith(messageId, consumed)
   })
 
+  it('添付を読み込む前から準備中と記録し、読み込めずに終わったら記録を消す', async () => {
+    const { POST } = await import('./route')
+    const messageId = '55555555-5555-4555-8555-555555555555'
+    queueDbResults('gpt-5')
+    dbSelectResults.push([])
+
+    // この DB の mock では添付を読めず例外になる（読み込みの失敗の代わり）
+    await expect(POST(
+      new Request('http://localhost/api/ai/conversations/conv/messages', {
+        method: 'POST',
+        body: JSON.stringify({
+          messages: [{ role: 'user', content: '質問' }],
+          messageId,
+          attachmentIds: ['66666666-6666-4666-8666-666666666666'],
+        }),
+      }),
+      { params: Promise.resolve({ id: 'conv-1' }) },
+    )).rejects.toThrow()
+
+    expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
+    expect(mockGeneration.endChatGeneration).toHaveBeenCalledWith(messageId)
+    expect(mockStreamText).not.toHaveBeenCalled()
+  })
+
   it('system は先頭の1つだけでキャッシュの区切りを置き、日時・ロールは最新の利用者メッセージの末尾に入れる', async () => {
     await streamedSystemPrompt('claude-sonnet-5-5', null)
 
@@ -560,6 +584,17 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect(row.toolNames).toEqual(['searchDocuments', 'getTask'])
       expect(row.steps).toBe(2)
       expect(row.inputTokens).toBe(300)
+    })
+
+    it('通信が切れた後のように記録がすぐ実行されても、保存・課金が確定した後の状態で精算する', async () => {
+      const options = await startStream()
+      const recorded: ChatUsageRecord[] = []
+      mockRecordUsage.mockImplementation((build: () => ChatUsageRecord) => { recorded.push(build()) })
+
+      await options.onFinish({ text: '回答', steps: [stepWithTools(100, 10, [])] })
+
+      expect(recorded).toHaveLength(1)
+      expect(recorded[0]).toMatchObject({ status: 'success', charged: true })
     })
 
     it('会話タイトルの更新だけが失敗しても、保存・課金済みなので成功として記録し、原価で精算する', async () => {
