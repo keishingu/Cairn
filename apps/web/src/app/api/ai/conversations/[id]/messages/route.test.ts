@@ -340,6 +340,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
     expect(mockGeneration.endChatGeneration).toHaveBeenCalledWith(messageId)
+    // 課金せずに断る依頼で、費用のかかる資料検索を始めない
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
     expect(mockStreamText).not.toHaveBeenCalled()
   })
 

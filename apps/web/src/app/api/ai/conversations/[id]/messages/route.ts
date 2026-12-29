@@ -384,8 +384,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     await startChatGeneration(conversationId, requestedMessageId)
   }
 
-  // RAG: 最後のユーザーメッセージに関連するチャンクを検索。埋め込みの API を待つため、添付の読み込み・クレジットの予約と同時に進める。
-  // 費用がかかるので、送れる依頼か（権限・残高・ID）を確かめてから始める。失敗しても中で捕まえ、文脈なしで回答を続ける
+  // RAG: 最後のユーザーメッセージに関連するチャンクを検索。埋め込みの API を待つため、過去の添付の読み込み・クレジットの予約と同時に進める。
+  // 費用がかかるので、送れる依頼か（権限・残高・ID・送る添付）を確かめてから始める。失敗しても中で捕まえ、文脈なしで回答を続ける
   type RagSource = {
     sourceType: string
     sourceId: string
@@ -437,14 +437,16 @@ export async function POST(req: Request, { params }: RouteContext) {
       console.warn('[AI chat] RAG search failed, proceeding without context:', e)
     }
   }
-  const ragSearch = searchRag()
+  const latestAttachmentsLoad = prepareAttachmentsForSend(ctx, conversationId, attachmentIds)
+  // 無効な添付の依頼は課金せずに断るので、費用のかかる検索は送る添付を確かめてから始める（添付が無ければすぐ始まる）
+  const ragSearch = latestAttachmentsLoad.then(searchRag, () => undefined)
 
   // 添付は課金より前に確かめて読み込む（見つからない・本文を取り出せないときに課金しない）
   let latestAttachments: PreparedAttachment[]
   let historyAttachments: Awaited<ReturnType<typeof loadHistoryAttachments>>
   try {
     ;[latestAttachments, historyAttachments] = await Promise.all([
-      prepareAttachmentsForSend(ctx, conversationId, attachmentIds),
+      latestAttachmentsLoad,
       loadHistoryAttachments(
         conversationId,
         historyMessages.flatMap((message) => (message.role === 'user' && message.id ? [message.id] : [])),

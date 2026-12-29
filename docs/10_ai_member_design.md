@@ -110,7 +110,7 @@ Cairn の AI 体験を、単一の「AI機能」にまとめず、利用者と�
 - 指示のステップでは `tool_choice` を変えない（変えると Claude の会話部分のキャッシュが外れ、集めた tool 結果をすべて書き込み直す）。それでも tool を呼んだときだけ、予備の1ステップを `tool_choice: none` で行う。`maxSteps` は `answerMaxSteps()` で渡す
 - `@ai-sdk/anthropic` v1 は `none` のとき `tools` ごと送らないため、`tools` を残して `tool_choice` だけを `fetch` で書き換える
 
-待ち時間を減らすため、互いの結果を必要としない調べ物は1ステップで同時に呼ばせ（system prompt の調査規律）、AI を呼ぶ前の準備も並行に進める。RAG の検索は、送れる依頼か（権限・残高・ID）を確かめた後に始め、添付の読み込み・クレジットの予約と同時に走らせる。準備にかかった時間は `[AI chat] usage` ログの `prepareMs`、全体は `ai_chat_usage.duration_ms` で確認できる。
+待ち時間を減らすため、互いの結果を必要としない調べ物は1ステップで同時に呼ばせ（system prompt の調査規律）、AI を呼ぶ前の準備も並行に進める。RAG の検索は、送れる依頼か（権限・残高・ID・送る添付）を確かめた後に始め、過去の添付の読み込み・クレジットの予約と同時に走らせる。準備にかかった時間は `[AI chat] usage` ログの `prepareMs`、全体は `ai_chat_usage.duration_ms` で確認できる。
 
 待っている間は、いまの動作（「チャットを読んでいます…」など）とここまでに調べた数を種類ごとに表示する（`components/app/ai-progress.tsx`）。調べ終えて次を考えている間の文言は往復のたびに変え、一瞬で終わる調べ物も読めるよう1つの文言を最低1秒は出す。tool を足したら `TOOL_ACTIVITY` にも足す（無ければ「調べています…」になる）。
 
