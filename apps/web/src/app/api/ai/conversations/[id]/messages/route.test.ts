@@ -33,6 +33,7 @@ const {
 // /ai の利用ロールの判定。既定は全員が使えるワークスペースとして扱い、拒否のテストだけ差し替える
 const { mockRequireAiChatAccess } = vi.hoisted(() => ({ mockRequireAiChatAccess: vi.fn() }))
 vi.mock('@/lib/ai/chat-access', () => ({ requireAiChatAccess: mockRequireAiChatAccess }))
+vi.mock('@/lib/i18n/request-locale', () => ({ readRequestLocale: async () => ({ preference: 'ja', locale: 'ja' }) }))
 vi.mock('@/lib/get-auth-context', () => ({ getAuthContext: mockGetAuthContext }))
 vi.mock('@/lib/billing/is-billing-enabled', () => ({ isBillingEnabled: mockIsBillingEnabled }))
 vi.mock('@/lib/billing/entitlements', () => ({

@@ -1244,6 +1244,8 @@ export const JA_MESSAGES: Record<string, string> = {
   'Stop answering': '回答を停止',
   'Stopping…': '停止しています…',
   'Could not stop the answer': '回答を止められませんでした',
+  '(You stopped this answer, so it ends here.)': '（利用者が停止したため、回答はここまでです）',
+  '(There was too much to look through, so no answer could be written. Narrow the period or scope and ask again.)': '（調べる量が多く、回答をまとめられませんでした。期間や対象を絞って、もう一度質問してください）',
   'Thinking…': '考えています…',
   'This {provider} account is already linked to another Cairn account. Use another account, or unlink it there first.': 'この {provider} アカウントは別の Cairn アカウントに連携済みです。別のアカウントを使うか、先にそちらの連携を解除してください。',
   'This cannot be undone.': 'この操作は取り消せません。',

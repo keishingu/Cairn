@@ -7,7 +7,7 @@
 import { generateText } from 'ai'
 import { chatRequestCredits } from './chat-model'
 import { chatUsageCharge, recordChatUsageAfterResponse, type ChatUsageStep } from './chat-usage'
-import { isAiChatModel } from '@cairn/shared'
+import { isAiChatModel, type AppLocale } from '@cairn/shared'
 import { buildChatModelMessages, buildChatSystemPrompt } from '@/app/api/ai/conversations/[id]/messages/system-prompt'
 import { refundActiveBenefitReservation, reserveCreditsForActiveBenefit } from '@/lib/billing/credits'
 import { resolveUploadEntitlements } from '@/lib/billing/entitlements'
@@ -62,7 +62,7 @@ async function loadSkillForDryRun(ctx: AuthContext, id: string): Promise<SkillDe
 /**
  * スキルを停止中でもテストできる（設定を直してから再開する前に試すため）。実行するのは呼んだ admin 本人の権限
  */
-export async function dryRunSkill(ctx: AuthContext, id: string, request: string): Promise<DryRunResultDto> {
+export async function dryRunSkill(ctx: AuthContext, id: string, request: string, locale: AppLocale): Promise<DryRunResultDto> {
   // 実行時間の上限は依頼を受けた時から数えるため、スキルの読み込みやクレジットの予約より前に記録する
   const startedAt = Date.now()
   const skill = await loadSkillForDryRun(ctx, id)
@@ -126,6 +126,7 @@ export async function dryRunSkill(ctx: AuthContext, id: string, request: string)
       model: chatLanguageModel(workspace.aiChatModel, {
         stepLimit: AI_RESEARCH_LIMITS.skillToolSteps,
         answerBy: startedAt + AI_RESEARCH_LIMITS.answerAfterMs,
+        locale,
       }),
       messages: buildChatModelMessages(
         buildChatSystemPrompt({

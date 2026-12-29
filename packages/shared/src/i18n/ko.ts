@@ -1243,6 +1243,8 @@ export const KO_MESSAGES: Record<string, string> = {
   'Stop answering': '답변 중지',
   'Stopping…': '중지하는 중…',
   'Could not stop the answer': '답변을 중지하지 못했습니다',
+  '(You stopped this answer, so it ends here.)': '(답변을 중지하여 여기까지만 표시됩니다.)',
+  '(There was too much to look through, so no answer could be written. Narrow the period or scope and ask again.)': '(살펴볼 내용이 많아 답변을 정리하지 못했습니다. 기간이나 대상을 좁혀 다시 질문해 주세요.)',
   'Thinking…': '생각 중…',
   'This {provider} account is already linked to another Cairn account. Use another account, or unlink it there first.': '이 {provider} 계정은 이미 다른 Cairn 계정에 연동되어 있습니다. 다른 계정을 사용하거나, 먼저 그쪽에서 연동을 해제하세요.',
   'This cannot be undone.': '이 작업은 되돌릴 수 없습니다.',

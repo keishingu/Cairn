@@ -1,6 +1,7 @@
 // Copyright 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { translate, type AppLocale } from '@cairn/shared'
 import {
   wrapLanguageModel,
   type LanguageModelV1,
@@ -28,8 +29,9 @@ export const FINAL_ANSWER_INSTRUCTION = `<step-limit>
 まだ調べていない範囲があれば、回答の最後に具体的に示し、続きを調べるには範囲を絞って送ってほしいと伝えてください。
 </step-limit>`
 
-export const NO_ANSWER_NOTICE =
-  '（調べる量が多く、回答をまとめられませんでした。期間や対象を絞って、もう一度質問してください）'
+/** 回答の代わりに表示・保存されるので、依頼したときの表示言語で書く */
+export const noAnswerNotice = (locale: AppLocale) =>
+  translate(locale, '(There was too much to look through, so no answer could be written. Narrow the period or scope and ask again.)')
 
 // @ai-sdk/anthropic v1 は toolChoice none のとき tools ごと送らない。tools が変わるとキャッシュがすべて外れ、履歴に tool
 // 呼び出しがあるのに tools が無いリクエストにもなるため、この目印を付けて送り、fetch で tool_choice だけを書き換える
@@ -48,6 +50,8 @@ export interface FinalAnswerOptions {
   stepLimit: number
   /** この時刻（ms）を過ぎたら、ステップが残っていても回答を書かせる。実行時間の上限で打ち切られる前に終えるため */
   answerBy?: number
+  /** 回答を書けなかったときの案内の言語 */
+  locale: AppLocale
 }
 
 const isAfterLatestUser = (prompt: LanguageModelV1Prompt) => {
@@ -62,7 +66,7 @@ const isAnswerStep = (prompt: LanguageModelV1Prompt) => {
 }
 
 /** 1依頼ごとに作る（時間切れで回答に移ったステップを覚えるため、依頼をまたいで使い回さない） */
-export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy }: FinalAnswerOptions): LanguageModelV1 {
+export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy, locale }: FinalAnswerOptions): LanguageModelV1 {
   // 回答を書かせ始めたステップ（0始まり）。上限より前に時間切れになると早まる
   let answerStep = stepLimit - 1
   // この依頼で終えたステップ数。呼び出し回数で数えると、AI SDK の再試行で実際より進んでしまうため、送る履歴から求める
@@ -101,7 +105,7 @@ export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy }:
     wrapGenerate: async ({ doGenerate, params }) => {
       const result = await doGenerate()
       if (!isAnswerStep(params.prompt) || result.text?.trim() || result.toolCalls?.length) return result
-      return { ...result, text: NO_ANSWER_NOTICE }
+      return { ...result, text: noAnswerNotice(locale) }
     },
     wrapStream: async ({ doStream, params }) => {
       const { stream, ...rest } = await doStream()
@@ -115,7 +119,7 @@ export function withFinalAnswer(model: LanguageModelV1, { stepLimit, answerBy }:
               if (chunk.type === 'tool-call' || chunk.type === 'error' || (chunk.type === 'text-delta' && chunk.textDelta.trim())) {
                 hasOutput = true
               }
-              if (chunk.type === 'finish' && !hasOutput) controller.enqueue({ type: 'text-delta', textDelta: NO_ANSWER_NOTICE })
+              if (chunk.type === 'finish' && !hasOutput) controller.enqueue({ type: 'text-delta', textDelta: noAnswerNotice(locale) })
               controller.enqueue(chunk)
             },
           }),

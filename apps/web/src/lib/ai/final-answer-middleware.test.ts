@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { generateText, streamText, tool, type LanguageModelV1 } from 'ai'
 import { z } from 'zod'
 import { chatLanguageModel } from './client'
-import { answerMaxSteps, FINAL_ANSWER_INSTRUCTION, NO_ANSWER_NOTICE, withFinalAnswer } from './final-answer-middleware'
+import { answerMaxSteps, FINAL_ANSWER_INSTRUCTION, noAnswerNotice, withFinalAnswer } from './final-answer-middleware'
 
 // 実 API には接続せず、AI SDK が送るリクエスト本文と、上限に達したときの終わり方を確認する
 
@@ -63,7 +63,7 @@ async function run(
   })
   const errors: unknown[] = []
   const result = streamText({
-    model: chatLanguageModel(model, options),
+    model: chatLanguageModel(model, { locale: 'ja', ...options }),
     messages: [
       { role: 'user', content: '前の質問' },
       { role: 'assistant', content: '前の回答' },
@@ -158,7 +158,7 @@ describe('上限に達しても回答を書いて終わらせる', () => {
   it('回答のステップが何も書かずに終わったら、空のままにせず理由を伝える', async () => {
     const { text } = await run('claude-sonnet-5-5', (r) => (hasInstruction(r) ? 'empty' : 'tool'), { stepLimit: 2 })
 
-    expect(text).toBe(NO_ANSWER_NOTICE)
+    expect(text).toBe('（調べる量が多く、回答をまとめられませんでした。期間や対象を絞って、もう一度質問してください）')
   })
 
   it('generateText（スキルのテスト実行）でも、回答のステップが空なら理由を伝え、書けた回答は変えない', async () => {
@@ -182,7 +182,7 @@ describe('上限に達しても回答を書いて終わらせる', () => {
         },
       }
       const { text } = await generateText({
-        model: withFinalAnswer(model, { stepLimit: 2 }),
+        model: withFinalAnswer(model, { stepLimit: 2, locale: 'en' }),
         prompt: '調べて',
         tools: { lookup: tool({ parameters: z.object({}), execute: async () => ({ ok: true }) }) },
         maxSteps: answerMaxSteps(2),
@@ -190,7 +190,7 @@ describe('上限に達しても回答を書いて終わらせる', () => {
       return text
     }
 
-    expect(await generate('')).toBe(NO_ANSWER_NOTICE)
+    expect(await generate('')).toBe(noAnswerNotice('en'))
     expect(await generate('回答です')).toBe('回答です')
   })
 })

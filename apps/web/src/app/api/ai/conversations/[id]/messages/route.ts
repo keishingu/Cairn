@@ -26,6 +26,7 @@ import {
 } from '@/lib/ai/attachments'
 import { answerMaxSteps } from '@/lib/ai/final-answer-middleware'
 import { AI_RESEARCH_LIMITS } from '@/lib/ai/research'
+import { readRequestLocale } from '@/lib/i18n/request-locale'
 import { createStopWatcher } from '@/lib/ai/stop-watcher'
 import { createResearchTools } from '@/lib/ai/research-tools'
 import { summarizeChatCacheUsage } from '@/lib/ai/cache-usage'
@@ -485,6 +486,8 @@ export async function POST(req: Request, { params }: RouteContext) {
     timeStyle: 'short',
   })
 
+  // 停止・上限の注記を書く言語
+  const { locale } = await readRequestLocale()
   const systemPrompt = buildChatSystemPrompt({
     now,
     role: ctx.role,
@@ -551,10 +554,15 @@ export async function POST(req: Request, { params }: RouteContext) {
             stopped = true
             usageError ??= 'stopped_by_user'
           },
+          locale,
         })
         const result = streamText({
           model: stopWatcher.guardModel(
-            chatLanguageModel(chatModel, { stepLimit, answerBy: requestStartedAt + AI_RESEARCH_LIMITS.answerAfterMs }),
+            chatLanguageModel(chatModel, {
+              stepLimit,
+              answerBy: requestStartedAt + AI_RESEARCH_LIMITS.answerAfterMs,
+              locale,
+            }),
           ),
           // stable は先頭の system、dynamic は最新の利用者メッセージの末尾に入れる（キャッシュの区切り。system-prompt.ts）
           messages: buildChatModelMessages(systemPrompt, messages),

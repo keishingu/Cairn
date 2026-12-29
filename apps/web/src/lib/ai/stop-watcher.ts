@@ -1,6 +1,7 @@
 // Copyright 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { translate, type AppLocale } from '@cairn/shared'
 import type { LanguageModelV1, TextStreamPart, ToolSet } from 'ai'
 
 // 停止ボタンで回答の生成を止める。停止の依頼は別のインスタンスに届くことがあるため、DB に書かれた印を生成側が読みに行く。
@@ -8,18 +9,21 @@ import type { LanguageModelV1, TextStreamPart, ToolSet } from 'ai'
 // abortSignal だけで止めると AI SDK v4 はストリームをエラーにして onFinish を呼ばず、そこまでの回答も保存できない。
 // 変換ストリームからステップの終わりと応答の終わりを流して正常に閉じ、通常の回答と同じ経路で保存・課金する。
 
-export const STOPPED_NOTICE = '\n\n---\n（利用者が停止したため、回答はここまでです）'
+/** 止めた回答の末尾に付ける注記。回答と一緒に保存されるので、依頼したときの表示言語で書く */
+export const stoppedNotice = (locale: AppLocale) => `\n\n---\n${translate(locale, '(You stopped this answer, so it ends here.)')}`
 
 const POLL_INTERVAL_MS = 1_500
 
 export function createStopWatcher({
   isStopRequested,
   onStop,
+  locale,
   intervalMs = POLL_INTERVAL_MS,
 }: {
   isStopRequested: () => Promise<boolean>
   /** 止めた直後、onFinish より前に呼ぶ */
   onStop: () => void
+  locale: AppLocale
   intervalMs?: number
 }) {
   const abortController = new AbortController()
@@ -68,7 +72,7 @@ export function createStopWatcher({
           // 止めたステップの使用量は届かない。0 とし、課金側で見積もりを下限にする
           const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
           const response = { id: crypto.randomUUID(), timestamp: new Date(), modelId: '' }
-          controller.enqueue({ type: 'text-delta', textDelta: STOPPED_NOTICE })
+          controller.enqueue({ type: 'text-delta', textDelta: stoppedNotice(locale) })
           controller.enqueue({
             type: 'step-finish', messageId, request: {}, warnings: undefined, response, usage,
             finishReason: 'other', providerMetadata: undefined, isContinued: false,

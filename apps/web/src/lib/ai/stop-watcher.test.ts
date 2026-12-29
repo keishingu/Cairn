@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDataStream, streamText, tool, type LanguageModelV1, type LanguageModelV1StreamPart } from 'ai'
 import { z } from 'zod'
-import { STOPPED_NOTICE, createStopWatcher } from './stop-watcher'
+import { createStopWatcher, stoppedNotice } from './stop-watcher'
 
 type StepSource = LanguageModelV1StreamPart[] | 'hang-before-response'
 
@@ -57,7 +57,7 @@ async function run(
   const { model, signals } = fakeModel(steps)
   const events: string[] = []
   const onFinish = vi.fn()
-  const watcher = createStopWatcher({ isStopRequested, onStop: () => { events.push('stop') }, intervalMs: 20 })
+  const watcher = createStopWatcher({ isStopRequested, onStop: () => { events.push('stop') }, intervalMs: 20, locale: 'ko' })
   const stream = createDataStream({
     execute: (dataStream) => {
       streamText({
@@ -99,7 +99,7 @@ describe('停止ボタンで生成を止める', () => {
   it('書きかけの回答に注記を付けて正常に終え、onFinish で保存できるようにする', async () => {
     const { body, events, signals, finish } = await run([[text('途中まで')]], async () => true)
 
-    expect(finish.text).toBe(`途中まで${STOPPED_NOTICE}`)
+    expect(finish.text).toBe('途中まで\n\n---\n(답변을 중지하여 여기까지만 표시됩니다.)')
     // 課金の扱いを決められるよう、onFinish より前に知らせる
     expect(events).toEqual(['stop', 'finish'])
     expect(signals[0]?.aborted).toBe(true)
@@ -120,7 +120,7 @@ describe('停止ボタンで生成を止める', () => {
     const { events, finish } = await run(['hang-before-response'], async () => true)
 
     expect(events).toEqual(['stop', 'finish'])
-    expect(finish.text).toBe(STOPPED_NOTICE)
+    expect(finish.text).toBe(stoppedNotice('ko'))
   })
 
   it('調べ物の途中で止めても、後から返った結果や失敗で未処理の例外を出さない', async () => {

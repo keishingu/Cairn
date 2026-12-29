@@ -16,9 +16,9 @@ describe('AI モデルの解決', () => {
   })
 
   it('チャットのモデルはモデル ID を日付サフィックスなしでそのまま渡す', () => {
-    expect(chatLanguageModel('gpt-5', { stepLimit: 8 }).modelId).toBe('gpt-5')
-    expect(chatLanguageModel('claude-sonnet-5-5', { stepLimit: 8 }).modelId).toBe('claude-sonnet-5-5')
-    expect(chatLanguageModel('claude-opus-5-5', { stepLimit: 8 }).modelId).toBe('claude-opus-5-5')
+    expect(chatLanguageModel('gpt-5', { stepLimit: 8, locale: 'ja' }).modelId).toBe('gpt-5')
+    expect(chatLanguageModel('claude-sonnet-5-5', { stepLimit: 8, locale: 'ja' }).modelId).toBe('claude-sonnet-5-5')
+    expect(chatLanguageModel('claude-opus-5-5', { stepLimit: 8, locale: 'ja' }).modelId).toBe('claude-opus-5-5')
   })
 
   it('通知文生成は ANTHROPIC_API_KEY が未設定ならエラーにして、他のプロバイダーへ逃がさない', () => {
@@ -35,7 +35,7 @@ describe('AI モデルの解決', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('data: [DONE]\n\n', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     try {
-      await chatLanguageModel('gpt-5', { stepLimit: 8 }).doStream({
+      await chatLanguageModel('gpt-5', { stepLimit: 8, locale: 'ja' }).doStream({
         inputFormat: 'messages',
         mode: { type: 'regular' },
         prompt: [{ role: 'user', content: [{ type: 'text', text: 'こんにちは' }] }],
