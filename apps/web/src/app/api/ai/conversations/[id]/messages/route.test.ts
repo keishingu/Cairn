@@ -340,6 +340,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
     expect(mockGeneration.endChatGeneration).toHaveBeenCalledWith(messageId)
+    // 課金せずに断る依頼で、費用のかかる資料検索を始めない
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
     expect(mockStreamText).not.toHaveBeenCalled()
   })
 
@@ -514,6 +516,35 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       expect.anything(),
       expect.objectContaining({ recencyWeight: 'medium' }),
     )
+  })
+
+  it('クレジットを予約できてから資料検索を始め、終わってから回答する', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
+    queueDbResults('gpt-5')
+    const order: string[] = []
+    mockReserveCredits.mockImplementation(async () => { order.push('reserve'); return true })
+    mockSearchResearchDocuments.mockImplementation(async () => {
+      order.push('search')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockStreamText).not.toHaveBeenCalled()
+      order.push('searched')
+      return { items: [] }
+    })
+
+    await (await postQuestion()).text()
+    expect(order).toEqual(['reserve', 'search', 'searched'])
+    expect(mockStreamText).toHaveBeenCalledTimes(1)
+  })
+
+  it('残高が足りない依頼では、費用のかかる資料検索を始めない', async () => {
+    mockIsBillingEnabled.mockReturnValue(true)
+    mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 0 })
+    queueDbResults('gpt-5')
+
+    expect((await postQuestion()).status).toBe(402)
+    expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
   })
 
   it('資料検索の新しさの重みが不正なら、RAG なしで続けず課金前に 500 を返す', async () => {
@@ -702,6 +733,8 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
       const response = await postQuestion()
 
       expect(response.status).toBe(402)
+      // 残高の確認を同時に通っても、予約で断る依頼に検索の費用を発生させない
+      expect(mockSearchResearchDocuments).not.toHaveBeenCalled()
       expect(mockRecordUsage).toHaveBeenCalledTimes(1)
       const record = recordedRecord()
       expect(record).toMatchObject({

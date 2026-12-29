@@ -112,7 +112,12 @@ function MilestoneFormModal({ projectTitle, initialMilestone, initialDraft, proj
     // モバイルのシートでは自動でフォーカスしない。開くアニメーション中にキーボードが出ると
     // iOS がシートを持ち上げられず、保存ボタンがキーボードの裏に隠れる（入力欄を押した時は持ち上がる）
     if (isMobile) return
-    const timer = window.setTimeout(() => titleRef.current?.focus(), 80)
+    const timer = window.setTimeout(() => {
+      // 先にフォーム内の別の欄へ入力し始めていたら奪わない（入力の途中の文字や Enter が名前欄に入ってしまう）
+      const active = document.activeElement
+      if (active?.matches('input, textarea, select') && titleRef.current?.form?.contains(active)) return
+      titleRef.current?.focus()
+    }, 80)
     return () => window.clearTimeout(timer)
   }, [isMobile])
 

@@ -311,6 +311,16 @@ describe('PageCalendar (モバイル)', () => {
       await waitFor(() => expect(mockFetchWithAuth.mock.calls.filter(([url]) => url === '/api/milestones')).toHaveLength(2))
     })
 
+    it('開いた直後に別の欄へ入力し始めたら、名前欄への自動フォーカスで奪わない', async () => {
+      mockUseWorkspacePermissions.mockReturnValue(permissions('member'))
+      await renderPc()
+
+      const search = screen.getByPlaceholderText('プロジェクトを検索…')
+      search.focus()
+      await new Promise(resolve => setTimeout(resolve, 120))
+      expect(search).toHaveFocus()
+    })
+
     it('メンバーはマイルストーンだけを作成でき、切り替えは出ない', async () => {
       mockUseWorkspacePermissions.mockReturnValue(permissions('member'))
       await renderPc()
