@@ -446,7 +446,7 @@ function ChatView({
               <div style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                 <Icon name="sparkles" size={14} color="var(--accent-text)"/>
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: 'break-word' }}>
                 <div style={{ fontSize: 'var(--fs-lg)', color: 'var(--text)' }}>
                   <MarkdownContent content={m.content} lineHeight={1.7}/>
                 </div>
