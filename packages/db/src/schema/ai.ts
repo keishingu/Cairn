@@ -74,6 +74,20 @@ export const aiConversations = pgTable(
   ],
 ).enableRLS()
 
+// 生成中の AI の回答。始めるときに足し、終わったら（成否によらず）消す。通信が切れた画面が、続きを待つか失敗とみなすかを決める。
+// 依頼は回答の後に保存するため、message_id に ai_messages への FK は張れない
+export const aiChatGenerations = pgTable(
+  'ai_chat_generations',
+  {
+    messageId: uuid('message_id').primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => aiConversations.id, { onDelete: 'cascade' }),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_ai_chat_generations_conversation').on(t.conversationId)],
+).enableRLS()
+
 export const aiMessages = pgTable('ai_messages', {
   id: uuid('id').primaryKey().defaultRandom(),
   conversationId: uuid('conversation_id')

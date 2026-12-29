@@ -34,6 +34,10 @@ const {
 const { mockRequireAiChatAccess } = vi.hoisted(() => ({ mockRequireAiChatAccess: vi.fn() }))
 vi.mock('@/lib/ai/chat-access', () => ({ requireAiChatAccess: mockRequireAiChatAccess }))
 vi.mock('@/lib/i18n/request-locale', () => ({ readRequestLocale: async () => ({ preference: 'ja', locale: 'ja' }) }))
+const { mockGeneration } = vi.hoisted(() => ({
+  mockGeneration: { startChatGeneration: vi.fn(), endChatGeneration: vi.fn(), finishChatGenerationInBackground: vi.fn() },
+}))
+vi.mock('@/lib/ai/chat-generation', () => mockGeneration)
 vi.mock('@/lib/get-auth-context', () => ({ getAuthContext: mockGetAuthContext }))
 vi.mock('@/lib/billing/is-billing-enabled', () => ({ isBillingEnabled: mockIsBillingEnabled }))
 vi.mock('@/lib/billing/entitlements', () => ({
@@ -245,7 +249,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   const streamedSystemPrompt = async (aiChatModel: string, aiChatSystemPrompt: string | null) => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults(aiChatModel, aiChatSystemPrompt)
 
     const response = await postQuestion()
@@ -291,6 +295,28 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     expect(response.status).toBe(409)
     expect(mockReserveCredits).not.toHaveBeenCalled()
     expect(mockStreamText).not.toHaveBeenCalled()
+  })
+
+  it('回答を作る間は生成中と記録し、画面への送信とは別に最後まで読み切ってから記録を消す', async () => {
+    const { POST } = await import('./route')
+    const messageId = '55555555-5555-4555-8555-555555555555'
+    const consumed = Promise.resolve()
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => consumed })
+    queueDbResults('gpt-5')
+    dbSelectResults.push([])
+
+    const response = await POST(
+      new Request('http://localhost/api/ai/conversations/conv/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: '質問' }], messageId }),
+      }),
+      { params: Promise.resolve({ id: 'conv-1' }) },
+    )
+    await response.text()
+
+    expect(mockGeneration.startChatGeneration).toHaveBeenCalledWith('conv-1', messageId)
+    expect(mockGeneration.finishChatGenerationInBackground).toHaveBeenCalledWith(messageId, consumed)
   })
 
   it('system は先頭の1つだけでキャッシュの区切りを置き、日時・ロールは最新の利用者メッセージの末尾に入れる', async () => {
@@ -378,7 +404,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   it('会話で選んだモデルで回答し、ワークスペースの既定モデルには切り替えない', async () => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { conversationModel: 'claude-sonnet-5-5' })
 
     const response = await postQuestion()
@@ -391,7 +417,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
   it('モデルを持たない旧い会話は、ワークスペースの既定モデルで回答する', async () => {
     process.env['ANTHROPIC_API_KEY'] = 'test-key'
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('claude-opus-5-5', null, { conversationModel: null })
 
     const response = await postQuestion()
@@ -429,7 +455,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 45 })
     mockReserveCredits.mockResolvedValue(true)
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { conversationModel: 'claude-opus-5-5' })
 
     const enough = await postQuestion()
@@ -453,7 +479,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
     expect(mockStreamText).not.toHaveBeenCalled()
   })
   it('資料検索の新しさの重みは課金前に読み、RAG に渡す', async () => {
-    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+    mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
     queueDbResults('gpt-5', null, { aiSearchRecencyWeight: 'medium' })
 
     const response = await postQuestion()
@@ -500,7 +526,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
 
     // ストリームを読み切り、streamText に渡されたコールバックを返す
     const startStream = async () => {
-      mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+      mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
       queueDbResults('gpt-5')
       const response = await postQuestion()
       await response.text()
@@ -598,7 +624,7 @@ describe('POST /api/ai/conversations/[id]/messages', () => {
         mockIsBillingEnabled.mockReturnValue(true)
         mockResolveUploadEntitlements.mockResolvedValue({ isActiveSupporter: true, creditBalance: 1000 })
         mockReserveCredits.mockResolvedValue(true)
-        mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn() })
+        mockStreamText.mockReturnValue({ mergeIntoDataStream: vi.fn(), consumeStream: () => Promise.resolve() })
         const messageId = '44444444-4444-4444-8444-444444444444'
         queueDbResults('gpt-5')
         // 依頼の ID は未使用。その後の確認で、この依頼と、その後に別のタブの依頼の停止が求められている

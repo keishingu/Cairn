@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AiChatModel } from '@cairn/shared'
 import type { ConversationDto } from '@/app/api/ai/conversations/route'
+import type { ChatGenerationState } from '@/lib/ai/chat-generation'
 import type { MessageDto } from '@/app/api/ai/conversations/[id]/messages/route'
 import { useT } from '@/components/locale-provider'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
@@ -49,6 +50,37 @@ export function useAiConversationMessages(conversationId: string | null) {
     queryKey: ['ai-messages', conversationId],
     queryFn: async () => readJson(await fetchWithAuth(`/api/ai/conversations/${conversationId}/messages`), t('Could not load the conversation'), t),
     enabled: !!conversationId,
+  })
+}
+
+// 送った直後に通信が切れると、サーバーが生成の開始を記録する前に確かめることがある。無いと決める前に一度だけ確かめ直す
+const GENERATION_RECHECK_MS = 3000
+
+/**
+ * 通信が切れた依頼の回答がどうなったか。生成が終わると Realtime（ai_chat_generations）で取り直す。
+ * messageId が null の間は確かめない
+ */
+export function useAiGeneration(conversationId: string, messageId: string | null) {
+  const t = useT()
+  return useQuery<ChatGenerationState>({
+    queryKey: ['ai-generation', conversationId, messageId],
+    queryFn: async () => {
+      const read = async () => readJson<ChatGenerationState>(
+        await fetchWithAuth(`/api/ai/conversations/${conversationId}/generation?messageId=${messageId}`),
+        t('Could not check on the answer'),
+        t,
+      )
+      const state = await read()
+      if (state.status !== 'missing') return state
+      await new Promise(resolve => setTimeout(resolve, GENERATION_RECHECK_MS))
+      return read()
+    },
+    enabled: messageId !== null,
+    staleTime: 0,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    // ポーリングではなく期限。サーバーの関数が打ち切られると終わった知らせが届かないため、上限の時刻に一度だけ確かめる
+    refetchInterval: query => (query.state.data?.status === 'generating' ? query.state.data.remainingMs + 1000 : false),
   })
 }
 

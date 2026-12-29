@@ -114,6 +114,8 @@ Cairn の AI 体験を、単一の「AI機能」にまとめず、利用者と�
 
 停止ボタンは `POST /api/ai/conversations/[id]/stop` で、止める依頼の ID を `ai_conversations.stop_requested_message_ids` に足す（同じ会話を複数のタブで生成できるため配列）。生成中の関数は別インスタンスのため、自分の会話の行を1.5秒ごとに読んで止まる（`lib/ai/stop-watcher.ts`）。止めたらそこまでの回答に注記を付けて保存する。通信の切断では止めない（アプリを裏に回しただけで回答が失われるのを避け、最後まで生成して保存する）。課金は [`billing-implementation-design.md`](./billing-implementation-design.md) の「停止ボタンで止めた依頼」。
 
+アプリを裏に回すと端末が通信を切るが、サーバーは最後まで生成して保存する。生成中は `ai_chat_generations` に行を置き（`lib/ai/chat-generation.ts`）、終わったら保存・返金の後に消す。切れた画面は送信の失敗とせず「回答の続きを待っています…」を出し、`GET /api/ai/conversations/[id]/generation` で生成中・保存済み・失敗を確かめる。行を消すと DB トリガーが本人の user トピックへ知らせ、画面が取り直す。関数が打ち切られて行が残ったときは、開始から 315 秒で失敗とみなす。続きを待つのは画面が残っている間だけで、アプリが終了したときは、次に会話を開いたときに保存済みの回答を表示する。
+
 認証済みの `workspaceId` / `userId` はtool inputに含めない。各toolの読み取り境界で `active_workspace_members` を再確認し、guestは参加プロジェクト、private channelは現在の参加者に限定する。根拠リンクはサーバーが `project` / `task` / `message` / `channel` / `file` / `member` のevidence DTOとして生成し、既存のRAG source表示と同じ回答下部のチップで表示する。
 
 `/ai` の会話一覧・会話本文・メッセージ送信は、ワークスペース一致に加えて会話の `created_by` が認証済み利用者と一致する場合だけ許可する。private channelや参加限定文書の調査結果を含む会話を、同じワークスペースの別メンバーが開くことはできない。

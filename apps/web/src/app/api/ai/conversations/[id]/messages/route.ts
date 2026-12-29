@@ -31,6 +31,7 @@ import { createStopWatcher } from '@/lib/ai/stop-watcher'
 import { createResearchTools } from '@/lib/ai/research-tools'
 import { summarizeChatCacheUsage } from '@/lib/ai/cache-usage'
 import { chatUsageCharge, recordChatUsageAfterResponse, type ChatUsageError, type ChatUsageStep } from '@/lib/ai/chat-usage'
+import { endChatGeneration, finishChatGenerationInBackground, startChatGeneration } from '@/lib/ai/chat-generation'
 import { createProposalTools } from '@/lib/ai/proposal-tools'
 import {
   SkillRunError,
@@ -411,6 +412,9 @@ export async function POST(req: Request, { params }: RouteContext) {
     activeCreditReservationPending = true
   }
 
+  // ここから回答を作る。通信が切れた画面が続きを待てるよう、終わるまで記録を置く
+  if (requestedMessageId) await startChatGeneration(conversationId, requestedMessageId)
+
   const messages = buildModelMessages(historyMessages, lastUserContent, {
     latest: latestAttachments,
     history: historyAttachments,
@@ -529,6 +533,7 @@ export async function POST(req: Request, { params }: RouteContext) {
       usageError = 'skill_run_rejected'
       scheduleUsageRecord()
       await refundPendingActiveCredit()
+      if (requestedMessageId) await endChatGeneration(requestedMessageId)
       if (err instanceof SkillRunError) return NextResponse.json({ error: err.message }, { status: err.status })
       throw err
     }
@@ -690,6 +695,8 @@ export async function POST(req: Request, { params }: RouteContext) {
           },
         })
         result.mergeIntoDataStream(dataStream)
+        // 画面への送信とは別に最後まで読み切る（onFinish の保存・onError の返金まで終わってから記録を消す）
+        if (requestedMessageId) finishChatGenerationInBackground(requestedMessageId, result.consumeStream())
       } catch (err) {
         // streamText の生成前に失敗すると内側の onError は登録されないため、
         // createDataStreamResponse の外側ハンドラへ渡す前に予約を明示的に返金する。
@@ -697,6 +704,7 @@ export async function POST(req: Request, { params }: RouteContext) {
         scheduleUsageRecord()
         await refundPendingActiveCredit()
         await finishRun({ status: 'failed', error: 'stream_failed' })
+        if (requestedMessageId) await endChatGeneration(requestedMessageId)
         throw err
       }
     },
