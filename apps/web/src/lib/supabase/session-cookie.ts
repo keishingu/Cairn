@@ -16,8 +16,9 @@ export function sessionCookieOptions(secure: boolean = SECURE_COOKIES): CookieOp
 }
 
 // @supabase/ssr の既定名（sb-<project ref>-auth-token。長い値は .0 .1 … に分かれる）
+// 旧名の code verifier は読み替えない。旧名は別のサブドメインからも書けるため、他人のログインを完了させられてしまう
+// （配備をまたいだログインは、やり直せば済む）
 const LEGACY_SESSION_COOKIE = /^sb-[^=;]*?-auth-token(\.\d+)?$/
-const LEGACY_CODE_VERIFIER_COOKIE = /^sb-[^=;]*?-auth-token-code-verifier$/
 
 /**
  * 旧名の Cookie を新しい名前として読む。API は Middleware を通らないため、移行前のタブから届くリクエストに使う
@@ -26,15 +27,10 @@ export function readSessionCookies(
   cookies: Array<{ name: string; value: string }>,
   targetName: string = sessionCookieOptions().name,
 ): Array<{ name: string; value: string }> {
-  const migrated = cookies.some(({ name }) => name === targetName || name.startsWith(`${targetName}.`))
-  const verifierName = `${targetName}-code-verifier`
-  const hasVerifier = cookies.some(({ name }) => name === verifierName)
+  if (cookies.some(({ name }) => name === targetName || name.startsWith(`${targetName}.`))) return cookies
   return cookies.map((cookie) => {
-    const match = migrated ? null : LEGACY_SESSION_COOKIE.exec(cookie.name)
-    if (match) return { name: `${targetName}${match[1] ?? ''}`, value: cookie.value }
-    // Google・Apple のログイン中に配備をまたいで戻ってきた人が、コードを交換できるようにする
-    if (!hasVerifier && LEGACY_CODE_VERIFIER_COOKIE.test(cookie.name)) return { name: verifierName, value: cookie.value }
-    return cookie
+    const match = LEGACY_SESSION_COOKIE.exec(cookie.name)
+    return match ? { name: `${targetName}${match[1] ?? ''}`, value: cookie.value } : cookie
   })
 }
 
