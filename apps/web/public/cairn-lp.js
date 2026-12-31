@@ -64,7 +64,8 @@
       if (saved === 'ja' || saved === 'en') return saved;
     } catch (e) {}
     try {
-      var match = document.cookie.match(/(?:^|; )cairn-locale-preference=(ja|en)(?:;|$)/);
+      var match = document.cookie.match(/(?:^|; )__Host-cairn-locale-preference=(ja|en)(?:;|$)/) ||
+        document.cookie.match(/(?:^|; )cairn-locale-preference=(ja|en)(?:;|$)/);
       if (match) return match[1];
     } catch (e) {}
     var navLang = (navigator.language || '').toLowerCase();
@@ -333,7 +334,10 @@
     paint();
     if (k === 'lang' && (v === 'ja' || v === 'en')) {
       try { localStorage.setItem('cairn-lp-lang', v); } catch (e) {}
-      document.cookie = 'cairn-locale-preference=' + v + ';path=/;max-age=31536000;SameSite=Lax';
+      var https = location.protocol === 'https:';
+      // 接頭辞を付ける前の Cookie が残っていると、そちらが先に読まれることがあるため消す
+      if (https) document.cookie = 'cairn-locale-preference=;path=/;max-age=0;SameSite=Lax';
+      document.cookie = (https ? '__Host-' : '') + 'cairn-locale-preference=' + v + ';path=/;max-age=31536000;SameSite=Lax' + (https ? ';Secure' : '');
     }
     try {
       var edits = {}; edits[k] = v;

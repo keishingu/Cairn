@@ -22,7 +22,7 @@ const { mockHeaders, mockCookies, mockSupabase, mockDb, mockEq } = vi.hoisted(()
 
 // verifyAccessToken 内の JWKS 取得は Cookie 認証の検証経路に影響しないよう、
 // NEXT_PUBLIC_SUPABASE_URL 未設定時は fetch せず getClaims に委ねる（本テストは URL 未設定）
-const okClaims = { data: { claims: { sub: 'user-1', aud: 'authenticated', role: 'authenticated' } }, error: null }
+const okClaims = { data: { claims: { sub: 'user-1', session_id: 'session-1', aud: 'authenticated', role: 'authenticated' } }, error: null }
 // Cookie 経路（token 省略時）は getSession でトークンを解決してから getClaims に渡す。
 // このトークンは JWT 形状ではないため header デコードに失敗し、JWKS 取得は発生しない
 const SESSION_TOKEN = 'session-access-token'
@@ -51,9 +51,12 @@ vi.mock('@cairn/db', () => ({
 vi.mock('drizzle-orm', () => ({
   eq: mockEq,
   and: vi.fn(() => 'and'),
+  sql: vi.fn(() => 'sql'),
 }))
 
-function selectChain(result: unknown[]) {
+// セッションは既定で有効とし、ログアウト済みのときだけ sessionActive: false を渡す
+function selectChain(rows: Array<Record<string, unknown>>) {
+  const result = rows.map((row) => ({ sessionActive: true, ...row }))
   return {
     from: vi.fn().mockReturnValue({
       where: vi.fn().mockReturnValue({
@@ -156,6 +159,52 @@ describe('get-auth-context', () => {
       ctx: { userId: 'user-1', workspaceId: 'ws-1', role: 'guest' },
       error: null,
     })
+  })
+
+  it('ログアウト済みのセッションは、JWT の期限内でも 401 を返す', async () => {
+    mockHeaders.mockResolvedValue(new Headers({ Authorization: 'Bearer token-123' }))
+    mockCookies.mockResolvedValue({ get: vi.fn().mockReturnValue(undefined) })
+    mockSupabase.auth.getClaims.mockResolvedValue(okClaims)
+    mockDb.select.mockReturnValueOnce(selectChain([{ workspaceId: 'ws-1', role: 'owner', sessionActive: false }]))
+
+    const { getAuthContext } = await import('./get-auth-context')
+    const result = await getAuthContext()
+
+    expect(result.ctx).toBeNull()
+    expect(result.error?.status).toBe(401)
+  })
+
+  it('同じ人の別セッションの照合結果で、ログアウト済みのセッションを通さない', async () => {
+    mockHeaders.mockResolvedValue(new Headers({ Authorization: 'Bearer token-123' }))
+    mockCookies.mockResolvedValue({ get: vi.fn().mockReturnValue({ value: 'ws-1' }) })
+    const claimsOf = (sessionId: string) => ({
+      data: { claims: { ...okClaims.data.claims, session_id: sessionId } },
+      error: null,
+    })
+    mockSupabase.auth.getClaims.mockResolvedValueOnce(claimsOf('active')).mockResolvedValueOnce(claimsOf('ended'))
+    mockDb.select
+      .mockReturnValueOnce(selectChain([{ workspaceId: 'ws-1', role: 'member' }]))
+      .mockReturnValueOnce(selectChain([{ workspaceId: 'ws-1', role: 'member', sessionActive: false }]))
+
+    const { getAuthContext } = await import('./get-auth-context')
+    expect((await getAuthContext()).ctx?.workspaceId).toBe('ws-1')
+    expect((await getAuthContext()).error?.status).toBe(401)
+  })
+
+  it('Cookie 認証は別サイトのページからのリクエストを拒否し、Bearer 認証は通す', async () => {
+    const crossSite = { host: 'cairn.example', origin: 'https://evil.example' }
+    mockHeaders.mockResolvedValue(new Headers(crossSite))
+    mockCookies.mockResolvedValue({ get: vi.fn().mockReturnValue(undefined) })
+    mockSupabase.auth.getClaims.mockResolvedValue(okClaims)
+    mockDb.select.mockReturnValueOnce(selectChain([{ workspaceId: 'ws-1' }]))
+
+    const { getAuthContext, getAuthUser } = await import('./get-auth-context')
+    expect((await getAuthContext()).error?.status).toBe(401)
+    expect((await getAuthUser()).error?.status).toBe(401)
+    expect(mockSupabase.auth.getClaims).not.toHaveBeenCalled()
+
+    mockHeaders.mockResolvedValue(new Headers({ ...crossSite, Authorization: 'Bearer token-123' }))
+    expect((await getAuthContext()).ctx?.workspaceId).toBe('ws-1')
   })
 
   it('検証に失敗したら 401 を返す', async () => {
@@ -388,6 +437,23 @@ describe('get-auth-context', () => {
     const result = await getAuthContext()
 
     expect(result).toEqual({ ctx: { userId: 'user-1', workspaceId: 'ws-active' }, error: null })
+  })
+
+  it('本番では __Host- 付きの Cookie で選んだワークスペースを使う', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.resetModules()
+    mockHeaders.mockResolvedValue(new Headers())
+    mockCookies.mockResolvedValue({
+      get: (name: string) => (name === '__Host-cairn_workspace_id' ? { value: 'ws-selected' } : undefined),
+    })
+    mockSupabase.auth.getClaims.mockResolvedValue(okClaims)
+    mockDb.select.mockReturnValueOnce(selectChain([{ workspaceId: 'ws-selected' }]))
+
+    const { getAuthContext } = await import('./get-auth-context')
+    await getAuthContext()
+    vi.unstubAllEnvs()
+
+    expect(mockEq).toHaveBeenCalledWith('awm.workspaceId', 'ws-selected')
   })
 
   it('ネイティブの workspace header を Cookie より優先する', async () => {

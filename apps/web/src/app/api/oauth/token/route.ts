@@ -139,6 +139,14 @@ async function exchangeAuthorizationCode(
       .limit(1)
       .for('update')
 
+    // 使用済みのコードが再び届いたら、コードが漏れた可能性がある。先に発行したトークンも接続ごと失効させる
+    if (row?.usedAt && row.clientId === clientId) {
+      await tx
+        .update(mcpOAuthConnections)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(mcpOAuthConnections.id, row.connectionId), isNull(mcpOAuthConnections.revokedAt)))
+      return null
+    }
     if (
       !row ||
       row.usedAt ||

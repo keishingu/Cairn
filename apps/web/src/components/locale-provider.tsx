@@ -2,6 +2,7 @@
 
 import React from 'react'
 import { acceptLanguageFromTags, LOCALE_PREFERENCE_COOKIE, readLocalePreferenceCookie, resolveLocale, translate, type AppLocale, type LocalePreference } from '@cairn/shared'
+import { serializePreferenceCookie } from '@cairn/shared'
 
 type LocaleContextValue = {
   locale: AppLocale
@@ -16,7 +17,7 @@ const LocaleContext = React.createContext<LocaleContextValue>({
 })
 
 function writeLocalePreferenceCookie(preference: LocalePreference) {
-  document.cookie = `${LOCALE_PREFERENCE_COOKIE}=${preference};path=/;max-age=${60 * 60 * 24 * 365};SameSite=Lax`
+  document.cookie = serializePreferenceCookie(LOCALE_PREFERENCE_COOKIE, preference)
 }
 
 function browserAcceptLanguage(): string | null {

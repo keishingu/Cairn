@@ -9,6 +9,7 @@ import type { UserIdentity } from '@supabase/supabase-js'
 import { useT } from '@/components/locale-provider'
 import { ConfirmDialog } from './confirm-dialog'
 import { InlineError } from './inline-error'
+import { ChangePasswordForm } from './change-password-form'
 import {
   findIdentity,
   providerLabel,
@@ -180,6 +181,7 @@ export function LoginMethodsSettings() {
   const linkGoogle = useLinkOAuthIdentity('google')
   const unlinkIdentity = useUnlinkOAuthIdentity()
 
+  const [changingPassword, setChangingPassword] = React.useState(false)
   const [unlinkTarget, setUnlinkTarget] = React.useState<UserIdentity | null>(null)
   const [linkingProvider, setLinkingProvider] = React.useState<LinkableOAuthProvider | null>(null)
   // SSR / 初回描画では window を読まず、マウント後にだけネイティブ判定する。
@@ -299,6 +301,16 @@ export function LoginMethodsSettings() {
           <>
             {(identities ?? []).map((identity) => {
               const isOAuth = identity.provider === 'apple' || identity.provider === 'google'
+              const passwordEmail = identity.provider === 'email' ? identity.identity_data?.['email'] : undefined
+              if (changingPassword && typeof passwordEmail === 'string') {
+                return (
+                  <ChangePasswordForm
+                    key={identity.identity_id}
+                    email={passwordEmail}
+                    onClose={() => setChangingPassword(false)}
+                  />
+                )
+              }
               return (
                 <IdentityRow
                   key={identity.identity_id}
@@ -313,6 +325,15 @@ export function LoginMethodsSettings() {
                         onClick={() => setUnlinkTarget(identity)}
                       >
                         {t('Unlink')}
+                      </button>
+                    ) : typeof passwordEmail === 'string' ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        style={{ height: 30, fontSize: 'var(--fs-sm)', padding: '0 12px' }}
+                        onClick={() => setChangingPassword(true)}
+                      >
+                        {t('Change password')}
                       </button>
                     ) : undefined
                   }

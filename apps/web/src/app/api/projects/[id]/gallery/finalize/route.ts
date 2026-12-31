@@ -14,6 +14,7 @@ import { requireProjectAccess } from '@/lib/permissions'
 import { recordStorageUsageDelta } from '@/lib/billing/storage-usage'
 import { GALLERY_BUCKET, GALLERY_ORIGINALS_BUCKET } from '@/lib/gallery-upload'
 import { createServiceRoleClient } from '@/lib/supabase/service'
+import { CONTENT_MISMATCH_ERROR, readStorageObjectHead, verifiedMimeType } from '@/lib/attachments/verify-content'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -188,6 +189,29 @@ export async function POST(req: Request, { params }: RouteContext) {
         { error: 'アップロードされたファイルが見つかりません' },
         { status: 400 },
       )
+    }
+
+    // 中身が画像でないものは、誰でも URL で開けるギャラリーに残さない
+    const supabase = createServiceRoleClient()
+    const [derivedHead, originalHead] = await Promise.all([
+      readStorageObjectHead(supabase, GALLERY_BUCKET, derivedStoragePath),
+      originalStoragePath
+        ? readStorageObjectHead(supabase, GALLERY_ORIGINALS_BUCKET, originalStoragePath)
+        : Promise.resolve(null),
+    ])
+    if (
+      !verifiedMimeType(derivedHead, derivedMimeType) ||
+      (originalHead && !verifiedMimeType(originalHead, originalMimeType ?? derivedMimeType))
+    ) {
+      const removals = await Promise.all([
+        supabase.storage.from(GALLERY_BUCKET).remove([derivedStoragePath]),
+        originalStoragePath
+          ? supabase.storage.from(GALLERY_ORIGINALS_BUCKET).remove([originalStoragePath])
+          : Promise.resolve({ error: null }),
+      ])
+      const removeError = removals.find((result) => result.error)?.error
+      if (removeError) throw removeError
+      return NextResponse.json({ error: CONTENT_MISMATCH_ERROR }, { status: 400 })
     }
 
     const takenAt = typeof body.takenAt === 'string' ? new Date(body.takenAt) : null

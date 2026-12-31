@@ -17,6 +17,7 @@ import {
   isAiAttachmentType,
 } from './attachment-types'
 import { extractText } from './extract-text'
+import { CONTENT_MISMATCH_ERROR, verifiedMimeType } from '@/lib/attachments/verify-content'
 
 export { AI_ATTACHMENT_MAX_BYTES, AI_ATTACHMENT_MAX_FILES } from './attachment-types'
 
@@ -266,8 +267,10 @@ export async function prepareAttachmentsForSend(
     const row = byId.get(id)!
     const bytes = await download(row.storagePath)
     if (!bytes) throw new AiAttachmentError(422, `${row.fileName} のアップロードが終わっていません。添付し直してください`)
-    if (AI_ATTACHMENT_IMAGE_TYPES.has(row.mimeType)) {
-      prepared.push({ kind: 'image', id: row.id, fileName: row.fileName, mimeType: row.mimeType, data: bytes })
+    const mimeType = verifiedMimeType(bytes, row.mimeType)
+    if (!mimeType || !isAiAttachmentType(mimeType)) throw new AiAttachmentError(422, `${row.fileName}: ${CONTENT_MISMATCH_ERROR}`)
+    if (AI_ATTACHMENT_IMAGE_TYPES.has(mimeType)) {
+      prepared.push({ kind: 'image', id: row.id, fileName: row.fileName, mimeType, data: bytes })
     } else {
       const { text, truncated } = row.extractedText !== null
         ? { text: row.extractedText, truncated: row.textTruncated }
@@ -323,7 +326,7 @@ export async function loadHistoryAttachments(
         // 読み込み直す対象なのに読めないときは、古いので省いたことにせずエラーにする（課金前に返す）
         if (!bytes) throw new AiAttachmentError(500, `以前に添付した ${row.fileName} を読み込めませんでした。時間をおいてもう一度お試しください`)
         images += 1
-        list.unshift({ kind: 'image', id: row.id, fileName: row.fileName, mimeType: row.mimeType, data: bytes })
+        list.unshift({ kind: 'image', id: row.id, fileName: row.fileName, mimeType: verifiedMimeType(bytes, row.mimeType) ?? row.mimeType, data: bytes })
       } else {
         list.unshift({ kind: 'omitted-image', id: row.id, fileName: row.fileName })
       }

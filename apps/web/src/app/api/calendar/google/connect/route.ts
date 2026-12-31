@@ -4,6 +4,8 @@
 import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { buildOAuthUrl } from '@/lib/google-calendar-api'
+import { GCAL_STATE_COOKIE } from '@/lib/google-calendar-state-cookie'
+import { SECURE_COOKIES } from '@cairn/shared'
 
 export async function GET() {
   const { error } = await getAuthContext({ allowViewer: true })
@@ -17,9 +19,9 @@ export async function GET() {
   const url = buildOAuthUrl(state)
 
   const res = NextResponse.json({ url })
-  res.cookies.set('gcal_oauth_state', state, {
+  res.cookies.set(GCAL_STATE_COOKIE, state, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: SECURE_COOKIES,
     sameSite: 'lax',
     maxAge: 600,
     path: '/',

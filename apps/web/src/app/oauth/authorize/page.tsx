@@ -12,6 +12,7 @@ import { validateOAuthAuthorizationRequest } from '@/lib/mcp-oauth-authorization
 import { readRequestLocale } from '@/lib/i18n/request-locale'
 import { canUseApiAccess } from '@/lib/access/membership'
 import { finishOAuthAuthorization } from './actions'
+import { readHostCookie } from '@cairn/shared'
 
 type TranslateFn = (message: string, values?: Record<string, string | number>) => string
 
@@ -53,7 +54,8 @@ export default async function OAuthAuthorizePage({
     .from(activeWorkspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, activeWorkspaceMembers.workspaceId))
     .where(eq(activeWorkspaceMembers.userId, userId))
-  const preferredWorkspace = (await cookies()).get(WORKSPACE_COOKIE)?.value
+  const cookieStore = await cookies()
+  const preferredWorkspace = readHostCookie((name) => cookieStore.get(name)?.value, WORKSPACE_COOKIE)
   const defaultWorkspace =
     memberships.find(
       (membership) => membership.id === preferredWorkspace && canUseApiAccess(membership.role),

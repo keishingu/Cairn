@@ -20,6 +20,8 @@ import { chatUnreadDisplay } from '@cairn/shared'
 import { usePinnedProjects, useUnpinProject } from '@/lib/use-pinned-projects'
 import { useSidebarCurrentUser, useSidebarProjects, useSidebarWorkspace, useSidebarWorkspaceList } from '@/hooks/use-sidebar'
 import type { ProjectDto } from '@/app/api/projects/route'
+import { serializePreferenceCookie } from '@cairn/shared'
+import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
 
 export type PageId = 'projects' | 'calendar' | 'kanban'
   | 'tasks' | 'chats' | 'files' | 'gallery' | 'ai'
@@ -193,7 +195,7 @@ export const Sidebar = ({ page, setPage, prefetchPage, openPanel, collapsed = fa
   useCommand('app.workspaceMenu', () => setSwitcherOpen(o => !o))
 
   function switchWorkspace(id: string) {
-    document.cookie = `cairn_workspace_id=${id}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+    document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, id)
     setSwitcherOpen(false)
     // サーバーキャッシュ・TanStack Query・ルーターキャッシュをすべて破棄
     window.location.href = '/chats'

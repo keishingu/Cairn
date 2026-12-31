@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
+import { cookieValueFromHeader, readHostCookie } from '@cairn/shared'
 
 export const NATIVE_DOWNLOAD_FILE_MESSAGE_TYPE = 'download-file'
 
@@ -10,8 +11,8 @@ type NativeBridgeWindow = Window & {
 }
 
 function currentWorkspaceId(cookie: string): string | null {
-  const entry = cookie.split('; ').find((part) => part.startsWith(`${WORKSPACE_COOKIE}=`))
-  return entry ? decodeURIComponent(entry.slice(WORKSPACE_COOKIE.length + 1)) : null
+  const value = readHostCookie((name) => cookieValueFromHeader(cookie, name), WORKSPACE_COOKIE)
+  return value ? decodeURIComponent(value) : null
 }
 
 /**

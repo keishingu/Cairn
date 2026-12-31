@@ -21,7 +21,7 @@ export async function POST(req: Request) {
 }
 ```
 
-`getAuthContext()` は `Authorization: Bearer <token>` ヘッダーを優先し、なければ Cookie にフォールバックする。
+`getAuthContext()` は `Authorization: Bearer <token>` ヘッダーを優先し、なければ Cookie にフォールバックする。Cookie の場合は、別サイトのページから送られたリクエスト（`Origin` が自サイトと違うもの）を 401 にする。ログアウト済みのセッションも、JWT の期限内でも 401 にする（[`security-policy.md`](./security-policy.md#セッションと-cookie)）。
 
 #### 閲覧のみ（viewer）の扱い
 

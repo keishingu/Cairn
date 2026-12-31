@@ -6,6 +6,8 @@ import { getAuthContext } from '@/lib/get-auth-context'
 import { exchangeCodeForTokens, listCalendars } from '@/lib/google-calendar-api'
 import type { GcalAccountMeta, SelectedCalendar } from '@/lib/google-calendar-account'
 import { encryptToken } from '@/lib/token-crypto'
+import { GCAL_STATE_COOKIE } from '@/lib/google-calendar-state-cookie'
+import { SECURE_COOKIES } from '@cairn/shared'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -21,7 +23,7 @@ export async function GET(req: NextRequest) {
   }
 
   // CSRF 検証
-  const storedState = req.cookies.get('gcal_oauth_state')?.value
+  const storedState = req.cookies.get(GCAL_STATE_COOKIE)?.value
   if (!storedState || storedState !== state) {
     return NextResponse.redirect(`${settingsUrl}?gcal=error`)
   }
@@ -89,7 +91,7 @@ export async function GET(req: NextRequest) {
     }
 
     const res = NextResponse.redirect(`${settingsUrl}?gcal=connected`)
-    res.cookies.delete('gcal_oauth_state')
+    res.cookies.set(GCAL_STATE_COOKIE, '', { httpOnly: true, secure: SECURE_COOKIES, sameSite: 'lax', maxAge: 0, path: '/' })
     return res
   } catch (err) {
     console.error('[/api/calendar/google/callback]', err)

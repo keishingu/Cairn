@@ -20,6 +20,7 @@ import { requireChannelAccess } from '@/lib/permissions'
 import { createServiceRoleClient } from '@/lib/supabase/service'
 import { hasAttachmentUploadRequestSchema } from '@/lib/uploads/schema-readiness'
 import { isVideoTranscodeConfigured } from '@/lib/video/transcode'
+import { CONTENT_MISMATCH_ERROR, readStorageObjectHead, verifiedMimeType } from '@/lib/attachments/verify-content'
 
 const PAID_STORAGE_ENTITLEMENT_ERROR = 'paid-storage-entitlement-required'
 const VIDEO_ENTITLEMENT_ERROR = 'video-upload-entitlement-required'
@@ -221,17 +222,13 @@ export async function POST(req: Request) {
 
   const actualSize =
     typeof object.metadata?.['size'] === 'number' ? (object.metadata['size'] as number) : fileSize
-  if (actualSize > maxAttachmentFileSize(normalizedMime)) {
-    let committed: {
-      id: string
-      fileName: string
-      mimeType: string | null
-      fileSize: number | null
-    } | null
+  // 受け付けられないオブジェクトを消して 400 を返す。並行した finalize が先に登録していれば、その結果を返す
+  const rejectUploaded = async (message: string) => {
+    let committed: Awaited<ReturnType<typeof removeIfUnfinalized>>
     try {
       committed = await removeIfUnfinalized([storagePath])
     } catch (cleanupError) {
-      console.error('[/api/attachments/finalize] Oversized object cleanup failed:', cleanupError)
+      console.error('[/api/attachments/finalize] Rejected object cleanup failed:', cleanupError)
       return NextResponse.json(
         { error: 'アップロード済みファイルの削除に失敗しました' },
         { status: 500 },
@@ -248,10 +245,24 @@ export async function POST(req: Request) {
         { status: 200 },
       )
     }
-    return NextResponse.json({ error: attachmentFileSizeError(normalizedMime) }, { status: 400 })
+    return NextResponse.json({ error: message }, { status: 400 })
   }
+  if (actualSize > maxAttachmentFileSize(normalizedMime)) {
+    return rejectUploaded(attachmentFileSizeError(normalizedMime))
+  }
+
+  let contentMime: string | null
+  try {
+    contentMime = verifiedMimeType(await readStorageObjectHead(supabase, bucket, storagePath), normalizedMime)
+  } catch (readError) {
+    console.error('[/api/attachments/finalize] Content check failed:', readError)
+    return NextResponse.json({ error: 'アップロードの確認に失敗しました' }, { status: 500 })
+  }
+  if (!contentMime || !ALLOWED_MIME_TYPES.has(contentMime)) return rejectUploaded(CONTENT_MISMATCH_ERROR)
+  const verifiedMime = contentMime
+
   let thumbnailPath: string | null = null
-  if (normalizedMime.startsWith('image/')) {
+  if (verifiedMime.startsWith('image/')) {
     try {
       const { createThumbnailFromStorage } = await import('@/lib/attachments/thumbnail')
       thumbnailPath = await createThumbnailFromStorage(supabase, storagePath)
@@ -359,9 +370,9 @@ export async function POST(req: Request) {
           uploadedBy: ctx.userId,
           storagePath,
           fileName,
-          mimeType: normalizedMime,
+          mimeType: verifiedMime,
           fileSize: actualSize,
-          fileType: resolveFileType(normalizedMime),
+          fileType: resolveFileType(verifiedMime),
           metadata: {
             ...(thumbnailPath ? { thumbnailPath } : {}),
             ...(isPdf ? { pdfCompressionStatus: 'pending' } : {}),
@@ -404,7 +415,7 @@ export async function POST(req: Request) {
     if (!finalized) throw new Error('Insert returned no rows')
 
     const { isIndexable } = await import('@/lib/ai/extract-text')
-    if (finalized.created && isIndexable(normalizedMime)) {
+    if (finalized.created && isIndexable(verifiedMime)) {
       try {
         const { inngest } = await import('@/lib/inngest/client')
         await inngest.send({
@@ -412,7 +423,7 @@ export async function POST(req: Request) {
           data: {
             fileId: finalized.file.id,
             workspaceId: ctx.workspaceId,
-            mimeType: normalizedMime,
+            mimeType: verifiedMime,
             storagePath,
           },
         })

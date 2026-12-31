@@ -36,8 +36,8 @@ function googleAdsTagScript(env: NodeJS.ProcessEnv): string {
 export const PUBLIC_PAGE_CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400'
 
 // ログイン済みの `/` は Middleware を通さず、共有キャッシュの HTML に載せたスクリプトで /chats へ戻す。
-// Supabase のセッション Cookie（sb-…-auth-token と分割された .0）だけを見る。OAuth 途中の code-verifier では戻さない。
-const SUPABASE_SESSION_COOKIE = String.raw`(?:^|; )sb-[^=;]*-auth-token(?:\.\d+)?=`
+// セッション Cookie（cairn-auth-token と、移行前の sb-…-auth-token。分割された .0 も含む）だけを見る。OAuth 途中の code-verifier では戻さない。
+const SUPABASE_SESSION_COOKIE = String.raw`(?:^|; )(?:(?:__Host-)?cairn-auth-token|sb-[^=;]*-auth-token)(?:\.\d+)?=`
 
 export function hasSupabaseSessionCookie(cookieHeader: string): boolean {
   return new RegExp(SUPABASE_SESSION_COOKIE).test(cookieHeader)

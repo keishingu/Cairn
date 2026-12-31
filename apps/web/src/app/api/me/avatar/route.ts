@@ -3,6 +3,7 @@
 
 import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/get-auth-context'
+import { CONTENT_MISMATCH_ERROR, verifiedMimeType } from '@/lib/attachments/verify-content'
 
 const MAX_SIZE = 5 * 1024 * 1024
 const ALLOWED = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
@@ -36,10 +37,14 @@ export async function POST(req: Request) {
   const { createServiceRoleClient } = await import('@/lib/supabase/service')
   const supabase = createServiceRoleClient()
   const buffer = await file.arrayBuffer()
+  const contentType = verifiedMimeType(new Uint8Array(buffer), file.type)
+  if (!contentType || !ALLOWED.has(contentType)) {
+    return NextResponse.json({ error: CONTENT_MISMATCH_ERROR }, { status: 400 })
+  }
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)
-    .upload(storagePath, buffer, { contentType: file.type, upsert: true })
+    .upload(storagePath, buffer, { contentType, upsert: true })
 
   if (uploadError) {
     console.error('[POST /api/me/avatar] Storage upload failed:', uploadError)

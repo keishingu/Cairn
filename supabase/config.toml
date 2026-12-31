@@ -128,6 +128,7 @@ enable_anonymous_sign_ins = false
 # 設定画面からの Apple identity 手動連携に必要。Preview / Production は
 # Supabase Dashboard の Auth → Providers で同等の Manual Linking を有効化する。
 enable_manual_linking = true
+minimum_password_length = 8
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.
@@ -135,6 +136,8 @@ enable_signup = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
+# 直近24時間以内にログインしたセッションだけがパスワードを変えられる（画面は変更前にログインし直す）
+secure_password_change = true
 # If enabled, users need to confirm their email address before signing in.
 enable_confirmations = false
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.

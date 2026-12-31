@@ -26,7 +26,9 @@ const {
   mockDeleteWhere,
   mockHasAttachmentUploadRequestSchema,
   mockStorageFrom,
+  mockReadHead,
 } = vi.hoisted(() => ({
+  mockReadHead: vi.fn(),
   mockStorageFrom: vi.fn(),
   mockGetAuthContext: vi.fn(),
   mockRequireChannelAccess: vi.fn(),
@@ -76,6 +78,10 @@ vi.mock('@/lib/supabase/service', () => ({
       },
     },
   }),
+}))
+vi.mock('@/lib/attachments/verify-content', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/attachments/verify-content')>()),
+  readStorageObjectHead: mockReadHead,
 }))
 vi.mock('@/lib/ai/extract-text', () => ({ isIndexable: mockIsIndexable }))
 vi.mock('@/lib/attachments/thumbnail', () => ({
@@ -159,6 +165,21 @@ function post(body: unknown): Request {
   return { json: () => Promise.resolve(body) } as Request
 }
 
+// 拡張子どおりの中身。形式を偽るテストだけが別の中身を返す
+function contentFor(storagePath: string): Uint8Array {
+  const contents: Record<string, number[]> = {
+    pdf: [...Buffer.from('%PDF-1.7')],
+    docx: [0x50, 0x4b, 0x03, 0x04],
+    xls: [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
+    png: [0x89, 0x50, 0x4e, 0x47],
+    mp4: [0, 0, 0, 24, ...Buffer.from('ftypisom')],
+  }
+  return new Uint8Array(contents[storagePath.split('.').pop()!] ?? [...Buffer.from('a,b')])
+}
+beforeEach(() => {
+  mockReadHead.mockImplementation(async (_supabase, _bucket, storagePath: string) => contentFor(storagePath))
+})
+
 function storagePathFor(name: string): string {
   return `${DEV_WORKSPACE_ID}/${CHANNEL_ID}/${DEV_USER_ID}/${name.endsWith('.pdf') ? 'pdf-originals/' : ''}${name}`
 }
@@ -202,6 +223,27 @@ describe('/api/attachments/finalize のアクセス制御', () => {
     )
 
     expect(res.status).toBe(403)
+  })
+
+  it('中身が申告された形式と一致しないファイルは、登録せずに削除する', async () => {
+    mockRequireChannelAccess.mockResolvedValue(null)
+    mockReadHead.mockResolvedValue(new TextEncoder().encode('<html><script>alert(1)</script></html>'))
+    mockTransactionSelectLimit.mockResolvedValueOnce([])
+
+    const { POST } = await import('./route')
+    const res = await POST(
+      post({
+        channelId: CHANNEL_ID,
+        storagePath: storagePathFor('x.pdf'),
+        fileName: 'x.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 100,
+      }),
+    )
+
+    expect(res.status).toBe(400)
+    expect(mockRemove).toHaveBeenCalledWith([storagePathFor('x.pdf')])
+    expect(mockInsertValues).not.toHaveBeenCalled()
   })
 
   it('他ワークスペースを指す storagePath は拒否する', async () => {

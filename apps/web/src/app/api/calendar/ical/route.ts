@@ -302,7 +302,7 @@ export async function GET(req: NextRequest) {
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
         'Content-Disposition': 'inline; filename="cairn.ics"',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'private, no-store',
       },
     })
   } catch (err) {

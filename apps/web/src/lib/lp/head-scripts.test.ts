@@ -37,6 +37,8 @@ describe('injectPublicPageHeadScripts', () => {
   it('ログイン済みのセッション Cookie があるときだけホームからアプリへ戻す判定になる', () => {
     expect(hasSupabaseSessionCookie('sb-abc-auth-token=eyJ; other=1')).toBe(true)
     expect(hasSupabaseSessionCookie('sb-abc-auth-token.0=chunk')).toBe(true)
+    expect(hasSupabaseSessionCookie('a=1; __Host-cairn-auth-token.0=chunk')).toBe(true)
+    expect(hasSupabaseSessionCookie('__Host-cairn-auth-token-code-verifier=x')).toBe(false)
     expect(hasSupabaseSessionCookie('sb-abc-auth-token-code-verifier=xyz')).toBe(false)
     expect(hasSupabaseSessionCookie('')).toBe(false)
 

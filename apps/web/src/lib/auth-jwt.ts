@@ -5,12 +5,15 @@ import { isAuthApiError, isAuthRetryableFetchError } from '@supabase/supabase-js
 import type { AuthError, JWK, SupabaseClient } from '@supabase/supabase-js'
 
 type SupabaseAuth = SupabaseClient['auth']
-type AccessTokenCheck = { userId: string; retryable: false } | { userId: null; retryable: boolean }
+type AccessTokenCheck =
+  | { userId: string; sessionId: string | null; retryable: false }
+  | { userId: null; sessionId: null; retryable: boolean }
 
 function failedAccessTokenCheck(error: AuthError | null): AccessTokenCheck {
   const status = isAuthApiError(error) ? error.status : undefined
   return {
     userId: null,
+    sessionId: null,
     retryable: isAuthRetryableFetchError(error) || status === 429 || (status !== undefined && status >= 500),
   }
 }
@@ -97,7 +100,8 @@ export async function checkAccessToken(auth: SupabaseAuth, token?: string): Prom
   const { data, error } = await auth.getClaims(resolvedToken, keys.length > 0 ? { jwks: { keys } } : undefined)
   if (error) return failedAccessTokenCheck(error)
   if (!data?.claims?.sub || !isCairnSessionClaims(data.claims)) return failedAccessTokenCheck(null)
-  return { userId: data.claims.sub, retryable: false }
+  const sessionId = data.claims['session_id']
+  return { userId: data.claims.sub, sessionId: typeof sessionId === 'string' ? sessionId : null, retryable: false }
 }
 
 export async function verifyAccessToken(auth: SupabaseAuth, token?: string): Promise<string | null> {

@@ -4,6 +4,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { fetchWithRetryableAuthRefresh } from '@cairn/shared'
 import { cookies } from 'next/headers'
+import { readSessionCookies, sessionCookieOptions } from './session-cookie'
 
 export async function createClient() {
   const cookieStore = await cookies()
@@ -13,9 +14,10 @@ export async function createClient() {
     process.env['NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY']!,
     {
       global: { fetch: fetchWithRetryableAuthRefresh },
+      cookieOptions: sessionCookieOptions(),
       cookies: {
         getAll() {
-          return cookieStore.getAll()
+          return readSessionCookies(cookieStore.getAll())
         },
         setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
           try {
@@ -39,9 +41,10 @@ export async function createServiceClient() {
     process.env['SUPABASE_SERVICE_ROLE_KEY']!,
     {
       global: { fetch: fetchWithRetryableAuthRefresh },
+      cookieOptions: sessionCookieOptions(),
       cookies: {
         getAll() {
-          return cookieStore.getAll()
+          return readSessionCookies(cookieStore.getAll())
         },
         setAll() {},
       },

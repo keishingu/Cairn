@@ -4,7 +4,8 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { middleware } from './middleware'
 
-const cookieName = 'sb-auth-fixture-auth-token'
+const cookieName = 'cairn-auth-token'
+const legacyCookieName = 'sb-auth-fixture-auth-token'
 const user = { id: 'fixture-user' }
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
 
@@ -80,6 +81,20 @@ describe('middleware の期限切れセッション更新', () => {
     const response = await middleware(request('/projects'))
     expect(response.headers.get('location')).toBe('https://cairn.example/auth/login')
     expect(response.cookies.get(cookieName)?.maxAge).toBe(0)
+  })
+
+  it('旧名のセッションCookieでログイン中なら、ログアウトさせずに新しい名前へ移して旧Cookieを消す', async () => {
+    const valid = 'base64-' + encode(session(Math.floor(Date.now() / 1000) + 3600))
+    const response = await middleware(
+      new NextRequest('https://cairn.example/projects', { headers: { cookie: `${legacyCookieName}=${valid}` } }),
+    )
+    expect(response.headers.get('location')).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(response.cookies.get(cookieName)?.value).toBe(valid)
+    expect(response.cookies.get(legacyCookieName)?.maxAge).toBe(0)
+    const downstream = response.headers.get('x-middleware-request-cookie')
+    expect(downstream).toContain(`${cookieName}=${valid}`)
+    expect(downstream).not.toContain(legacyCookieName)
   })
 
   it('更新のHTTP 500を再試行し、復旧したCookieを保持する', async () => {

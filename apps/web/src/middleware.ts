@@ -3,8 +3,9 @@
 
 import { type NextRequest, NextResponse } from 'next/server'
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
-import { fetchWithRetryableAuthRefresh, resolveLocale, translate } from '@cairn/shared'
+import { fetchWithRetryableAuthRefresh, hostCookieName, readHostCookie, resolveLocale, SECURE_COOKIES, translate } from '@cairn/shared'
 import { checkAccessToken } from '@/lib/auth-jwt'
+import { migrateLegacySessionCookies, sessionCookieOptions } from '@/lib/supabase/session-cookie'
 
 function detectMobile(ua: string): boolean {
   return /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)
@@ -16,7 +17,7 @@ export async function middleware(request: NextRequest) {
   requestHeaders.set('x-device', detectMobile(ua) ? 'mobile' : 'desktop')
 
   const isWebView = request.nextUrl.searchParams.get('webview') === '1'
-  const persistedWebView = request.cookies.get('cairn-webview')?.value === '1'
+  const persistedWebView = readHostCookie((name) => request.cookies.get(name)?.value, 'cairn-webview') === '1'
   if (isWebView || persistedWebView) requestHeaders.set('x-webview', '1')
 
   let supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } })
@@ -26,19 +27,29 @@ export async function middleware(request: NextRequest) {
 
   const authCookies = new Map<string, { name: string; value: string; options: CookieOptions }>()
 
+  function applyCookies(changes: { name: string; value: string; options: CookieOptions }[]) {
+    for (const cookie of changes) {
+      if (cookie.options.maxAge === 0) request.cookies.delete(cookie.name)
+      else request.cookies.set(cookie.name, cookie.value)
+      authCookies.set(cookie.name, cookie)
+    }
+    requestHeaders.set('cookie', request.cookies.toString())
+    supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } })
+  }
+
+  // 旧名のセッション Cookie でログイン中の人を、ログアウトさせずに新しい名前へ移す
+  const legacyCookieChanges = migrateLegacySessionCookies(request.cookies.getAll())
+  if (legacyCookieChanges.length > 0) applyCookies(legacyCookieChanges)
+
   const supabase = createServerClient(supabaseUrl, supabasePublishableKey, {
     global: { fetch: fetchWithRetryableAuthRefresh },
+    cookieOptions: sessionCookieOptions(),
     cookies: {
       getAll() {
         return request.cookies.getAll()
       },
       setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
-        for (const cookie of cookiesToSet) {
-          request.cookies.set(cookie.name, cookie.value)
-          authCookies.set(cookie.name, cookie)
-        }
-        requestHeaders.set('cookie', request.cookies.toString())
-        supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } })
+        applyCookies(cookiesToSet)
       },
     },
   })
@@ -86,9 +97,9 @@ export async function middleware(request: NextRequest) {
     }
     if (authCookies.size) response.headers.set('Cache-Control', 'private, no-store')
     if (isWebView) {
-      response.cookies.set('cairn-webview', '1', {
+      response.cookies.set(hostCookieName('cairn-webview'), '1', {
         sameSite: 'lax',
-        secure: request.nextUrl.protocol === 'https:',
+        secure: SECURE_COOKIES,
         path: '/',
       })
     }

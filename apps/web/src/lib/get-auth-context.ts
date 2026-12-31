@@ -5,8 +5,10 @@ import { NextResponse } from 'next/server'
 import type { User } from '@supabase/supabase-js'
 import { headers, cookies } from 'next/headers'
 import { createClient } from '@/lib/supabase/server'
-import { verifyAccessToken } from './auth-jwt'
+import { checkAccessToken, verifyAccessToken } from './auth-jwt'
+import { isCrossOriginRequest } from './request-origin'
 import type { WorkspaceRole } from './access/membership'
+import { readHostCookie } from '@cairn/shared'
 import { WORKSPACE_COOKIE } from './workspace-cookie'
 import {
   API_TOKEN_PREFIX,
@@ -21,7 +23,7 @@ import { getVerifiedMcpRequest } from './mcp-request-context'
 
 export { WORKSPACE_COOKIE } from './workspace-cookie'
 
-// 所属の再照合を省略してよい時間。非活性化・退出の遮断は最大この秒数遅れる。
+// 所属とセッションの再照合を省略してよい時間。非活性化・退出・ログアウトの遮断は最大この秒数遅れる。
 // 毎回 DB を待つと、Fluid のプロビジョンドメモリが I/O 待ちのあいだ課金され続ける。
 export const MEMBERSHIP_RECHECK_TTL_MS = 30_000
 // cookie が無いリクエストが、どの workspace を候補にするかのヒント。再照合の省略には使わない。
@@ -54,16 +56,19 @@ type UserResult =
 
 /**
  * Authorization ヘッダの Bearer トークン、なければ Cookie セッションを
- * JWT ローカル検証（可能な場合）して認証済みユーザー ID を返す。
+ * JWT ローカル検証（可能な場合）して認証済みユーザー ID とセッション ID を返す。
+ * Cookie はブラウザが自動で送るため、別サイトのページからのリクエストは認証しない（CSRF 対策）。
  */
-async function getAuthenticatedUserId(
-  authorization: string | null,
+async function getAuthenticatedSession(
+  requestHeaders: Headers,
   supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<string | null> {
-  if (authorization?.startsWith('Bearer ')) {
-    return verifyAccessToken(supabase.auth, authorization.slice(7))
-  }
-  return verifyAccessToken(supabase.auth)
+): Promise<{ userId: string; sessionId: string } | null> {
+  const authorization = requestHeaders.get('Authorization')
+  const bearerToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined
+  if (!bearerToken && isCrossOriginRequest(requestHeaders)) return null
+  const { userId, sessionId } = await checkAccessToken(supabase.auth, bearerToken)
+  // セッション ID が無いとログアウト済みかを確かめられないため、認証しない
+  return userId && sessionId ? { userId, sessionId } : null
 }
 
 /**
@@ -74,10 +79,14 @@ async function getAuthenticatedUserId(
  */
 export async function getAuthUser(authorization?: string | null): Promise<UserResult> {
   const supabase = await createClient()
-  const header = authorization ?? (await headers()).get('Authorization')
+  const requestHeaders = await headers()
+  const header = authorization ?? requestHeaders.get('Authorization')
   const bearerToken = header?.startsWith('Bearer ') ? header.slice(7) : undefined
 
-  const verifiedUserId = await verifyAccessToken(supabase.auth, bearerToken)
+  const verifiedUserId =
+    !bearerToken && isCrossOriginRequest(requestHeaders)
+      ? null
+      : await verifyAccessToken(supabase.auth, bearerToken)
   if (!verifiedUserId) {
     return { userId: null, user: null, error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
@@ -108,6 +117,10 @@ export async function getAuthContext(options?: AuthContextOptions): Promise<Auth
     }
   }
   return result
+}
+
+function sessionEnded(): AuthResult {
+  return { ctx: null, error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
 }
 
 async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthResult> {
@@ -176,19 +189,21 @@ async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthRes
     }
   }
 
-  const userId = await getAuthenticatedUserId(authorization, supabase)
-  if (!userId) {
+  const session = await getAuthenticatedSession(headersList, supabase)
+  if (!session) {
     return { ctx: null, error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
+  const { userId, sessionId } = session
 
   const cookieStore = await cookies()
   const requestedWorkspaceId = headersList.get('X-Cairn-Workspace-Id')
   const preferredWorkspaceId =
-    requestedWorkspaceId ?? cookieStore.get(WORKSPACE_COOKIE)?.value ?? null
+    requestedWorkspaceId ?? readHostCookie((name) => cookieStore.get(name)?.value, WORKSPACE_COOKIE) ?? null
 
   // freshUntil 以内は active membership の再照合を省略する（最大 MEMBERSHIP_RECHECK_TTL_MS の遮断遅延）。
   // それを過ぎたあとも hintExpiresAt までは、cookie が無いときの候補 workspace にだけ使う。
-  const cacheKey = preferredWorkspaceId ? `${userId}:${preferredWorkspaceId}` : userId
+  // ログアウト済みのセッションが、同じ人の別セッションの照合結果で通らないよう、セッションごとに分ける。
+  const cacheKey = preferredWorkspaceId ? `${sessionId}:${preferredWorkspaceId}` : sessionId
   const now = Date.now()
   const cached = workspaceCache.get(cacheKey)
   // owner / admin は管理操作の判定に ctx.role が使われるため、降格をすぐ効かせるよう毎回再照合する。
@@ -204,9 +219,17 @@ async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthRes
   try {
     const { db } = await import('@cairn/db')
     const { activeWorkspaceMembers } = await import('@cairn/db')
-    const { eq, and } = await import('drizzle-orm')
+    const { eq, and, sql } = await import('drizzle-orm')
 
-    // role も同じクエリで取得する（1 往復のまま。ルート側の二重照会を無くすため）
+    // JWT はログアウト後も期限まで署名検証を通るため、Supabase Auth にセッションが残っているかを確かめる
+    const sessionActive = sql<boolean>`exists (
+      select 1 from auth.sessions s
+      where s.id = ${sessionId}::uuid
+        and s.user_id = ${userId}::uuid
+        and (s.not_after is null or s.not_after > now())
+    )`
+
+    // role とセッションの有効性も同じクエリで取得する（1 往復のまま。ルート側の二重照会を無くすため）
     const findActiveMembership = async (workspaceId?: string) => {
       const conditions = [eq(activeWorkspaceMembers.userId, userId)]
       if (workspaceId) conditions.push(eq(activeWorkspaceMembers.workspaceId, workspaceId))
@@ -214,6 +237,7 @@ async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthRes
         .select({
           workspaceId: activeWorkspaceMembers.workspaceId,
           role: activeWorkspaceMembers.role,
+          sessionActive,
         })
         .from(activeWorkspaceMembers)
         .where(and(...conditions))
@@ -225,6 +249,7 @@ async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthRes
     const workspaceCandidate = preferredWorkspaceId ?? cachedWorkspaceId
     if (workspaceCandidate) {
       const preferred = await findActiveMembership(workspaceCandidate)
+      if (preferred && !preferred.sessionActive) return sessionEnded()
       if (preferred) {
         workspaceCache.set(cacheKey, {
           workspaceId: preferred.workspaceId,
@@ -247,6 +272,8 @@ async function resolveAuthContext(options?: AuthContextOptions): Promise<AuthRes
         error: NextResponse.json({ error: 'No workspace found' }, { status: 403 }),
       }
     }
+
+    if (!member.sessionActive) return sessionEnded()
 
     // cookie が無い bearer-only request が別 request の cookie 選択を継承しないよう、
     // cookie の有無で cache key を分けて書く
