@@ -63,9 +63,10 @@ describe('apiFetch', () => {
     await Promise.all([apiFetch('/api/a'), apiFetch('/api/b')])
     expect(mockRefreshSession).toHaveBeenCalledOnce()
 
-    // 渡されたセッションの 401 は、呼び出し元が更新する
+    // 送信キューはセッションを渡すが、自分では更新しない
+    await new Promise((resolve) => setTimeout(resolve, 0))
     await apiFetch('/api/c', undefined, session)
-    expect(mockRefreshSession).toHaveBeenCalledOnce()
+    expect(mockRefreshSession).toHaveBeenCalledTimes(2)
   })
 
   it('選択先が変わっていても明示された送信元ワークスペースを使う', async () => {

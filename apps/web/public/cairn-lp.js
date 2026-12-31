@@ -64,9 +64,9 @@
       if (saved === 'ja' || saved === 'en') return saved;
     } catch (e) {}
     try {
-      var match = document.cookie.match(/(?:^|; )__Host-cairn-locale-preference=(ja|en)(?:;|$)/) ||
-        document.cookie.match(/(?:^|; )cairn-locale-preference=(ja|en)(?:;|$)/);
-      if (match) return match[1];
+      var match = document.cookie.match(/(?:^|; )__Host-cairn-locale-preference=(\w+)/) ||
+        document.cookie.match(/(?:^|; )cairn-locale-preference=(\w+)/);
+      if (match && (match[1] === 'ja' || match[1] === 'en')) return match[1];
     } catch (e) {}
     var navLang = (navigator.language || '').toLowerCase();
     return navLang.indexOf('en') === 0 ? 'en' : 'ja';

@@ -1,4 +1,4 @@
-import { describe, expect, it, test } from 'vitest'
+import { describe, expect, it, test, vi } from 'vitest'
 import { chatDraftKey, clearSignedInStorage, STORAGE_KEYS } from './storage-keys'
 
 describe('STORAGE_KEYS', () => {
@@ -30,5 +30,15 @@ describe('clearSignedInStorage', () => {
     localStorage.setItem(STORAGE_KEYS.accent, 'blue')
     clearSignedInStorage()
     expect(Object.keys(localStorage)).toEqual([STORAGE_KEYS.accent])
+  })
+  it('保存領域を使えなくても、ログアウトを失敗させない', () => {
+    const storage = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(() => clearSignedInStorage()).not.toThrow()
+    expect(log).toHaveBeenCalledOnce()
+    storage.mockRestore()
+    log.mockRestore()
   })
 })

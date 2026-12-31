@@ -13,7 +13,7 @@ async function submit(current: string, next: string, confirmation = next) {
   await userEvent.type(screen.getByLabelText('現在のパスワード'), current)
   await userEvent.type(screen.getByLabelText('新しいパスワード（8文字以上）'), next)
   await userEvent.type(screen.getByLabelText('新しいパスワード（確認）'), confirmation)
-  await userEvent.click(screen.getByRole('button', { name: 'パスワードを変更' }))
+  await userEvent.click(screen.getByRole('button', { name: '保存' }))
 }
 
 describe('ChangePasswordForm', () => {
@@ -29,9 +29,10 @@ describe('ChangePasswordForm', () => {
   it.each([
     ['短すぎる', 'short', 'short', 'パスワードは8文字以上で入力してください'],
     ['確認と一致しない', 'new-password', 'new-passwerd', '新しいパスワードが一致しません。'],
-  ])('新しいパスワードが%sなら送信しない', async (_label, next, confirmation, message) => {
+  ])('新しいパスワードが%sなら理由を表示し、保存できない', async (_label, next, confirmation, message) => {
     await submit('old-password', next, confirmation)
     expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     expect(onSubmit).not.toHaveBeenCalled()
   })
 

@@ -47,16 +47,17 @@ export function ChangePasswordForm({
   const [confirmation, setConfirmation] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
 
+  const validationMessage =
+    next && next.length < MIN_PASSWORD_LENGTH
+      ? t('Password must be at least 8 characters.')
+      : confirmation && next !== confirmation
+        ? t('The new passwords do not match.')
+        : null
+  const invalid = !current || !next || !confirmation || validationMessage !== null
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
-    if (next.length < MIN_PASSWORD_LENGTH) {
-      setError(t('Password must be at least 8 characters.'))
-      return
-    }
-    if (next !== confirmation) {
-      setError(t('The new passwords do not match.'))
-      return
-    }
+    if (invalid) return
     setError(null)
     try {
       const result = await onSubmit(current, next)
@@ -99,11 +100,11 @@ export function ChangePasswordForm({
       <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-3)', lineHeight: 1.5 }}>
         {t('Changing the password signs you out on all other devices and in the mobile app.')}
       </p>
-      {error && <InlineError>{error}</InlineError>}
+      {(validationMessage ?? error) && <InlineError>{validationMessage ?? error}</InlineError>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? t('Saving...') : t('Change password')}
+        <button type="submit" className="btn btn-primary" disabled={busy || invalid}>
+          {busy ? t('Saving...') : t('Save')}
         </button>
       </div>
     </form>

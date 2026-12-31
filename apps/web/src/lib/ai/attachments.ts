@@ -326,7 +326,13 @@ export async function loadHistoryAttachments(
         // 読み込み直す対象なのに読めないときは、古いので省いたことにせずエラーにする（課金前に返す）
         if (!bytes) throw new AiAttachmentError(500, `以前に添付した ${row.fileName} を読み込めませんでした。時間をおいてもう一度お試しください`)
         images += 1
-        list.unshift({ kind: 'image', id: row.id, fileName: row.fileName, mimeType: verifiedMimeType(bytes, row.mimeType) ?? row.mimeType, data: bytes })
+        const mimeType = verifiedMimeType(bytes, row.mimeType) ?? row.mimeType
+        // 中身を確かめる前に登録された HEIC など。モデルが受け付けず会話を続けられなくなるため、省いて送る
+        list.unshift(
+          AI_ATTACHMENT_IMAGE_TYPES.has(mimeType)
+            ? { kind: 'image', id: row.id, fileName: row.fileName, mimeType, data: bytes }
+            : { kind: 'omitted-image', id: row.id, fileName: row.fileName },
+        )
       } else {
         list.unshift({ kind: 'omitted-image', id: row.id, fileName: row.fileName })
       }

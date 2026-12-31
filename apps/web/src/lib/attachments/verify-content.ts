@@ -31,7 +31,12 @@ function imageMimeType(bytes: Uint8Array): string | null {
 function isPlainText(bytes: Uint8Array): boolean {
   // Excel の「Unicode テキスト」などの UTF-16 は NUL を含むため、BOM で見分ける
   if (startsWith(bytes, [0xff, 0xfe]) || startsWith(bytes, [0xfe, 0xff])) return true
-  return sniffMimeType(bytes) === null && !bytes.includes(0)
+  if (bytes.includes(0)) return false
+  const sniffed = sniffMimeType(bytes)
+  // GIF と PDF の先頭は ASCII なので、「GIF8,…」で始まる CSV などを誤って拒否しないよう、ヘッダー全体で見分ける
+  if (sniffed === 'image/gif') return !/^GIF8[79]a/.test(ascii(bytes, 0, 6))
+  if (sniffed === 'application/pdf') return ascii(bytes, 0, 5) !== '%PDF-'
+  return sniffed === null
 }
 
 /**

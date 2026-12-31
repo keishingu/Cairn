@@ -9,9 +9,12 @@
 export function isCrossOriginRequest(headers: Pick<Headers, 'get'>): boolean {
   const origin = headers.get('origin')
   if (origin === null) return false
-  const host = headers.get('x-forwarded-host')?.split(',')[0]?.trim() || headers.get('host')
+  const forwarded = (name: string) => headers.get(name)?.split(',')[0]?.trim()
+  const host = forwarded('x-forwarded-host') || headers.get('host')
+  const protocol = forwarded('x-forwarded-proto')
   try {
-    return new URL(origin).host !== host
+    const url = new URL(origin)
+    return url.host !== host || (Boolean(protocol) && url.protocol !== `${protocol}:`)
   } catch {
     // サンドボックス化された iframe などの "null"
     return true

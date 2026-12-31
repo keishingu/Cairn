@@ -29,6 +29,7 @@ describe('verifiedMimeType', () => {
     ['UTF-8 のテキスト', text('こんにちは'), 'text/plain'],
     ['Shift_JIS の CSV', new Uint8Array([0x93, 0xfa, 0x96, 0x7b, 0x2c, 0x31]), 'text/csv'],
     ['UTF-16 の CSV', new Uint8Array([0xff, 0xfe, 0x61, 0x00]), 'text/csv'],
+    ['GIF8 で始まる CSV', text('GIF8,revenue\n123,456\n'), 'text/csv'],
     ['空のテキスト', new Uint8Array(), 'text/plain'],
     ['HEIC', HEIC, 'image/heic'],
   ])('%s を受け付ける', (_label, content, mime) => {
@@ -46,6 +47,8 @@ describe('verifiedMimeType', () => {
     ['zip を画像', ZIP, 'image/jpeg'],
     ['画像を docx', JPEG, DOCX],
     ['画像をテキスト', PNG, 'text/plain'],
+    ['GIF をテキスト', text('GIF89a!!'), 'text/plain'],
+    ['PDF をテキスト', text('%PDF-1.7'), 'text/plain'],
     ['HEIC を動画', HEIC, 'video/mp4'],
     ['許可していない形式', HTML, 'text/html'],
     ['空の PDF', new Uint8Array(), 'application/pdf'],

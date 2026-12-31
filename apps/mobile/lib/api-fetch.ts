@@ -40,8 +40,8 @@ export async function apiFetch(
     }
   }
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
-  // セッションを渡した呼び出し元（WebView の引き継ぎなど）は、401 のときの更新を自分で行う
-  if (response.status === 401 && session && !sessionOverride) signOutIfSessionEnded()
+  // WebView の引き継ぎも自分で更新するが、同時の更新は SDK が1回にまとめる
+  if (response.status === 401 && session) signOutIfSessionEnded()
   return response
 }
 

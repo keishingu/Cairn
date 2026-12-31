@@ -1320,6 +1320,7 @@ export const JA_MESSAGES: Record<string, string> = {
   'Too many attempts. Wait a while and try again.': '試行回数が多すぎます。しばらくしてからもう一度お試しください。',
   'Could not change the password. Please try again.': 'パスワードを変更できませんでした。もう一度お試しください。',
   'The new passwords do not match.': '新しいパスワードが一致しません。',
+  'Could not create the AI response. Wait a while and try again.': 'AIの回答を作成できませんでした。時間をおいてもう一度お試しください',
   'Password changed': 'パスワードを変更しました',
   'Current password': '現在のパスワード',
   'New password (at least 8 characters)': '新しいパスワード（8文字以上）',

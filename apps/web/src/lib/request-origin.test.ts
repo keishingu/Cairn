@@ -16,6 +16,12 @@ describe('isCrossOriginRequest', () => {
     expect(isCrossOriginRequest(new Headers({ host: 'cairn.example', ...headers }))).toBe(expected)
   })
 
+  it('ホストが同じでも、https のサイトに http のページから送られたものは拒否する', () => {
+    const request = (origin: string) => new Headers({ host: 'cairn.example', 'x-forwarded-proto': 'https', origin })
+    expect(isCrossOriginRequest(request('http://cairn.example'))).toBe(true)
+    expect(isCrossOriginRequest(request('https://cairn.example'))).toBe(false)
+  })
+
   it('プロキシ越しでは x-forwarded-host と比べる', () => {
     const headers = new Headers({ host: 'internal', 'x-forwarded-host': 'cairn.example', origin: 'https://cairn.example' })
     expect(isCrossOriginRequest(headers)).toBe(false)

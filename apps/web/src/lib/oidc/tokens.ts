@@ -109,11 +109,14 @@ export async function exchangeOidcAuthorizationCode(input: {
       .limit(1)
       .for('update', { of: oidcAuthorizationCodes })
     // 使用済みのコードが再び届いたら、コードが漏れた可能性がある。先に発行したアクセストークンも失効させる。
-    // トークンの期限は5分なので、同じ利用者・同じアプリのものはコードを問わずまとめて消す
+    // どのコードで発行したかは持たないので、同じ利用者・同じアプリのものをまとめて消す。
+    // そのコードのトークンが期限切れなら消すものは無く、後のログインのトークンを巻き込まないよう何もしない
     if (row?.usedAt && row.clientId === input.clientId) {
-      await tx
-        .delete(oidcAccessTokens)
-        .where(and(eq(oidcAccessTokens.clientId, row.clientId), eq(oidcAccessTokens.userId, row.userId)))
+      if (row.usedAt.getTime() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000 > Date.now()) {
+        await tx
+          .delete(oidcAccessTokens)
+          .where(and(eq(oidcAccessTokens.clientId, row.clientId), eq(oidcAccessTokens.userId, row.userId)))
+      }
       return null
     }
     if (

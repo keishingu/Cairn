@@ -26,6 +26,7 @@ import {
 } from '@/lib/ai/attachments'
 import { answerMaxSteps } from '@/lib/ai/final-answer-middleware'
 import { AI_RESEARCH_LIMITS } from '@/lib/ai/research'
+import { translate } from '@cairn/shared'
 import { readRequestLocale } from '@/lib/i18n/request-locale'
 import { createStopWatcher } from '@/lib/ai/stop-watcher'
 import { createResearchTools } from '@/lib/ai/research-tools'
@@ -728,8 +729,10 @@ export async function POST(req: Request, { params }: RouteContext) {
     },
     // 内部のエラー文（SQL や外部 API の応答）を画面へ出さない
     onError: (err) => {
-      console.error('[AI chat] stream failed:', err)
-      return 'AIの回答を作成できませんでした。時間をおいてもう一度お試しください'
+      // AI SDK のエラー文は、会話から作られたツールの引数や外部 API の応答を含むため、種類だけを記録する
+      const isAiSdkError = err instanceof Error && err.name.startsWith('AI_')
+      console.error('[AI chat] stream failed:', isAiSdkError ? { name: err.name, statusCode: 'statusCode' in err ? err.statusCode : undefined } : err)
+      return translate(locale, 'Could not create the AI response. Wait a while and try again.')
     },
   })
 }

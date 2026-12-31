@@ -41,6 +41,12 @@ describe('セッション Cookie', () => {
     expect(migrateLegacySessionCookies([{ name: 'sb-ref-auth-token-code-verifier', value: 'x' }], secure)).toEqual([])
   })
 
+  it('配備をまたいで OAuth から戻ってきたとき、旧名の code verifier を読む', () => {
+    expect(readSessionCookies([{ name: 'sb-ref-auth-token-code-verifier', value: 'x' }], secure.name)).toEqual([
+      { name: '__Host-cairn-auth-token-code-verifier', value: 'x' },
+    ])
+  })
+
   it('移行前のタブからの API リクエストは、旧 Cookie を新しい名前として読む', () => {
     expect(readSessionCookies([{ name: 'sb-ref-auth-token.0', value: 'a' }], secure.name)).toEqual([
       { name: '__Host-cairn-auth-token.0', value: 'a' },
