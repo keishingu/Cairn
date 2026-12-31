@@ -6,6 +6,7 @@ import { getAuthContext } from '@/lib/get-auth-context'
 import { isFirstPartyApp } from '@/lib/apps/first-party'
 import { buildMentionNameMap } from '@/lib/chat/mention-name-map'
 import { extractMentionIds } from '@/lib/chat/mentions'
+import { hasDatabaseErrorCode } from '@/lib/db-error'
 
 export interface AppViewDto {
   id: string
@@ -55,7 +56,7 @@ export async function GET() {
   } catch (err) {
     // デプロイがマイグレーションより先に動いた間（app_views が未作成）は、開いたモーダルがあり得ないので空にする。
     // この取得は全画面で動くため、ここで 500 にすると全利用者にエラーが出続ける
-    if (typeof err === 'object' && err !== null && (err as { code?: unknown }).code === '42P01') {
+    if (hasDatabaseErrorCode(err, '42P01')) {
       console.warn('[/api/app-views GET] app_views is not migrated yet:', err)
       return NextResponse.json([] satisfies AppViewDto[])
     }

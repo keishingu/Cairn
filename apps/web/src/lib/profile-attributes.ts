@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ProfileAttributeColor, ProfileAttributeDto } from '@cairn/shared'
-
-function hasDatabaseErrorCode(error: unknown, code: string) {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === code
-}
+import { hasDatabaseErrorCode } from '@/lib/db-error'
 
 export async function getProfileAttributesByUserIds(
   workspaceId: string,

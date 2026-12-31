@@ -6,6 +6,7 @@ import { patchProfileAttributeSchema } from '@cairn/shared'
 import type { ProfileAttributeColor, ProfileAttributeDto } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
+import { isUniqueViolation } from '@/lib/db-error'
 
 type RouteParams = { params: Promise<{ attributeId: string }> }
 
@@ -77,7 +78,7 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       color: result.color as ProfileAttributeColor,
     } satisfies ProfileAttributeDto)
   } catch (err) {
-    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: '同じ名前の属性がすでにあります' }, { status: 409 })
     }
     console.error('[PATCH /api/workspaces/profile-attributes/[attributeId]]', err)

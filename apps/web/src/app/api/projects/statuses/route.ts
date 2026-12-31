@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { createProjectStatusSchema } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
+import { isUniqueViolation } from '@/lib/db-error'
 
 export interface ProjectStatusDto {
   id: string
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
       sortOrder: inserted.sortOrder,
     } satisfies ProjectStatusDto, { status: 201 })
   } catch (err) {
-    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: '同じ名前のステータスがすでにあります' }, { status: 409 })
     }
     console.error('[POST /api/projects/statuses]', err)

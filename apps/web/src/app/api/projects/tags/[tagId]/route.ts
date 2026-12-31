@@ -6,6 +6,7 @@ import { patchProjectTagSchema } from '@cairn/shared'
 import type { ProfileAttributeColor, ProjectTagDto } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
+import { isUniqueViolation } from '@/lib/db-error'
 
 type RouteParams = { params: Promise<{ tagId: string }> }
 
@@ -35,7 +36,7 @@ export async function PATCH(req: Request, { params }: RouteParams) {
       color: updated.color as ProfileAttributeColor,
     } satisfies ProjectTagDto)
   } catch (err) {
-    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: '同じ名前のタグがすでにあります' }, { status: 409 })
     }
     console.error('[PATCH /api/projects/tags/[tagId]]', err)

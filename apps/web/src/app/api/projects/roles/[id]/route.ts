@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { patchProjectRoleSchema } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
+import { isUniqueViolation } from '@/lib/db-error'
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -36,7 +37,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!updated) return NextResponse.json({ error: 'Role not found' }, { status: 404 })
     return NextResponse.json({ id: updated.id })
   } catch (err) {
-    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: '同じ名前の役割がすでにあります' }, { status: 409 })
     }
     console.error('[PATCH /api/projects/roles/[id]]', err)

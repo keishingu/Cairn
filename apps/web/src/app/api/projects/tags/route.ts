@@ -6,6 +6,7 @@ import { createProjectTagSchema } from '@cairn/shared'
 import type { ProfileAttributeColor, ProjectTagDto } from '@cairn/shared'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
+import { isUniqueViolation } from '@/lib/db-error'
 
 export async function GET() {
   const { ctx, error } = await getAuthContext({ allowViewer: true })
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
       color: created.color as ProfileAttributeColor,
     } satisfies ProjectTagDto, { status: 201 })
   } catch (err) {
-    if (typeof err === 'object' && err !== null && 'code' in err && err.code === '23505') {
+    if (isUniqueViolation(err)) {
       return NextResponse.json({ error: '同じ名前のタグがすでにあります' }, { status: 409 })
     }
     console.error('[POST /api/projects/tags]', err)

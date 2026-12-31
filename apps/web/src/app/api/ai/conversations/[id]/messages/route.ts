@@ -55,6 +55,7 @@ import {
 import { shouldPersistFinishedAssistantMessage } from './message-stream-lifecycle'
 import { buildChatModelMessages, buildChatSystemPrompt } from './system-prompt'
 import { requireAiChatAccess } from '@/lib/ai/chat-access'
+import { isUniqueViolation } from '@/lib/db-error'
 
 // スキルの呼び出しは読む → 判断する → 実行案を作る、まで tool calling を重ね、数分かかる（GPT-5 で3〜4分を確認）。
 // Pro プランの既定・上限の範囲で、途中で打ち切られないよう明示する
@@ -694,8 +695,7 @@ export async function POST(req: Request, { params }: RouteContext) {
                   )
               } catch (e) {
                 // 確かめた後に同じ ID の依頼が先に保存された（同じ ID で同時に送った）ときは、回答は渡しているので返金しない
-                const code = (e as { code?: unknown; cause?: { code?: unknown } } | null)
-                if (requestedMessageId && (code?.code === '23505' || code?.cause?.code === '23505')) {
+                if (requestedMessageId && isUniqueViolation(e)) {
                   activeCreditReservationPending = false
                   chargeKept = true
                   console.warn('[AI chat] duplicate client message id; keeping the charge:', requestedMessageId)
@@ -726,6 +726,10 @@ export async function POST(req: Request, { params }: RouteContext) {
         throw err
       }
     },
-    onError: (err) => (err instanceof Error ? err.message : String(err)),
+    // 内部のエラー文（SQL や外部 API の応答）を画面へ出さない
+    onError: (err) => {
+      console.error('[AI chat] stream failed:', err)
+      return 'AIの回答を作成できませんでした。時間をおいてもう一度お試しください'
+    },
   })
 }
