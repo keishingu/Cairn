@@ -4,6 +4,21 @@ import { getSelectedWorkspaceId } from './workspace-selection'
 import { isDeviceOffline } from './device-offline'
 import type { Session } from '@supabase/supabase-js'
 
+let sessionCheck: Promise<unknown> | null = null
+
+/**
+ * 401 を受けたら、セッションが失効していないかを更新して確かめる。ほかの端末でパスワードを変えると、JWT は期限内でも拒否される。
+ * 失効していれば SDK が保存を消して SIGNED_OUT を送り、_layout.tsx がログイン画面へ移す。通信の失敗では何も変わらない
+ */
+function signOutIfSessionEnded(): void {
+  sessionCheck ??= supabase.auth
+    .refreshSession()
+    .catch((error: unknown) => console.warn('[apiFetch] session check failed:', error))
+    .finally(() => {
+      sessionCheck = null
+    })
+}
+
 export async function apiFetch(
   path: string,
   init?: RequestInit,
@@ -24,7 +39,10 @@ export async function apiFetch(
       if (workspaceId) headers.set('X-Cairn-Workspace-Id', workspaceId)
     }
   }
-  return fetch(`${API_BASE}${path}`, { ...init, headers })
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  // セッションを渡した呼び出し元（WebView の引き継ぎなど）は、401 のときの更新を自分で行う
+  if (response.status === 401 && session && !sessionOverride) signOutIfSessionEnded()
+  return response
 }
 
 export async function apiActionError(

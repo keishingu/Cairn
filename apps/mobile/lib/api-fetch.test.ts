@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@supabase/supabase-js'
 
-const { mockGetSession, mockGetSelectedWorkspace, mockIsDeviceOffline } = vi.hoisted(() => ({
+const { mockGetSession, mockGetSelectedWorkspace, mockIsDeviceOffline, mockRefreshSession } = vi.hoisted(() => ({
+  mockRefreshSession: vi.fn(),
   mockGetSession: vi.fn(),
   mockGetSelectedWorkspace: vi.fn(),
   mockIsDeviceOffline: vi.fn(),
 }))
 
 vi.mock('./supabase', () => ({
-  supabase: { auth: { getSession: mockGetSession } },
+  supabase: { auth: { getSession: mockGetSession, refreshSession: mockRefreshSession } },
 }))
 
 vi.mock('./env', () => ({ API_BASE_URL: 'https://api.example.com' }))
@@ -50,6 +51,21 @@ describe('apiFetch', () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect((init.headers as Headers).get('Authorization')).toBe('Bearer token')
+  })
+
+  it('401 ならセッションの更新を試し、失効していれば SDK にログアウトさせる。同時の 401 でも1回だけ', async () => {
+    const session = { access_token: 'token', user: { id: 'user-1' } } as Session
+    mockGetSession.mockResolvedValue({ data: { session } })
+    mockRefreshSession.mockResolvedValue({ data: { session: null }, error: null })
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(null, { status: 401 })))
+    const { apiFetch } = await import('./api-fetch')
+
+    await Promise.all([apiFetch('/api/a'), apiFetch('/api/b')])
+    expect(mockRefreshSession).toHaveBeenCalledOnce()
+
+    // 渡されたセッションの 401 は、呼び出し元が更新する
+    await apiFetch('/api/c', undefined, session)
+    expect(mockRefreshSession).toHaveBeenCalledOnce()
   })
 
   it('選択先が変わっていても明示された送信元ワークスペースを使う', async () => {

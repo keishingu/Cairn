@@ -25,6 +25,7 @@
 - 旧名の Cookie（`sb-…-auth-token` など）は、開いたときに新しい名前へ移す。移行のためだけの読み取りなので、全利用者のセッションが入れ替わったら削除してよい
 - セッション Cookie に `HttpOnly` は付けない。ブラウザの Supabase クライアントが読む構成のため
 - **ログアウトとパスワード変更は、発行済みのアクセストークンにも効かせる**。JWT は期限まで署名検証を通るので、`getAuthContext()` が `auth.sessions` にセッションが残っているかを所属と同じクエリで確かめる。owner / admin は毎回、それ以外は最大30秒遅れる。購読中の Realtime は JWT の期限まで残る
+- 失効した端末は、API の 401 を受けてセッションの更新を試し、失効を確かめたら Cookie（モバイルは端末の保存）を消してログイン画面へ移る（`fetchWithAuth` / `apiFetch`）
 - **Cookie で認証するリクエストは、`Origin` が自サイトと違えば 401 にする**（CSRF 対策）。`Authorization: Bearer` はブラウザが自動で送らないため対象外
 - ログアウト時とログイン画面を開いたときに、未送信の下書きなど本人のデータを localStorage から消す。本人のデータを保存するキーを足したら `clearSignedInStorage()`（`apps/web/src/lib/storage-keys.ts`）にも足す
 - OAuth の認可コード（MCP・「Cairn でログイン」）が再び使われたら、そのコードで発行したトークンも失効させる。ID トークンは取り消せないが、期限は5分
