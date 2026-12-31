@@ -18,6 +18,7 @@ import {
   useUnlinkOAuthIdentity,
   type LinkableOAuthProvider,
 } from '@/hooks/use-auth-identities'
+import { useChangePassword } from '@/hooks/use-change-password'
 import { formatLoginLinkErrorMessage } from '@/lib/auth-identity-link-errors'
 import { toast } from '@/lib/toast'
 
@@ -182,6 +183,7 @@ export function LoginMethodsSettings() {
   const unlinkIdentity = useUnlinkOAuthIdentity()
 
   const [changingPassword, setChangingPassword] = React.useState(false)
+  const changePassword = useChangePassword()
   const [unlinkTarget, setUnlinkTarget] = React.useState<UserIdentity | null>(null)
   const [linkingProvider, setLinkingProvider] = React.useState<LinkableOAuthProvider | null>(null)
   // SSR / 初回描画では window を読まず、マウント後にだけネイティブ判定する。
@@ -307,6 +309,15 @@ export function LoginMethodsSettings() {
                   <ChangePasswordForm
                     key={identity.identity_id}
                     email={passwordEmail}
+                    busy={changePassword.isPending}
+                    onSubmit={async (currentPassword, newPassword) => {
+                      const result = await changePassword.mutateAsync({ email: passwordEmail, currentPassword, newPassword })
+                      if (result === 'changed') {
+                        toast.success(t('Password changed'))
+                        setChangingPassword(false)
+                      }
+                      return result
+                    }}
                     onClose={() => setChangingPassword(false)}
                   />
                 )

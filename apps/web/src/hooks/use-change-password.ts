@@ -1,7 +1,10 @@
 // Copyright 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { createClient } from './client'
+'use client'
+
+import { useMutation } from '@tanstack/react-query'
+import { createClient } from '@/lib/supabase/client'
 
 export const MIN_PASSWORD_LENGTH = 8
 
@@ -13,7 +16,7 @@ export type ChangePasswordResult = 'changed' | 'wrong_current' | 'same' | 'weak'
  * ログインし直した新しいセッションで変更するため、「直近のログインが必要」の設定でも通る。
  * 変更すると Supabase Auth が、この端末以外のセッションをすべて失効させる
  */
-export async function changePassword(
+async function changePassword(
   email: string,
   currentPassword: string,
   newPassword: string,
@@ -34,4 +37,11 @@ export async function changePassword(
   if (error.status === 429) return 'rate_limited'
   console.error('[changePassword] update failed:', error.code)
   return 'failed'
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (input: { email: string; currentPassword: string; newPassword: string }) =>
+      changePassword(input.email, input.currentPassword, input.newPassword),
+  })
 }

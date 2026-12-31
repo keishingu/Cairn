@@ -5,8 +5,7 @@
 
 import React from 'react'
 import { useT } from '@/components/locale-provider'
-import { changePassword, MIN_PASSWORD_LENGTH, type ChangePasswordResult } from '@/lib/supabase/change-password'
-import { toast } from '@/lib/toast'
+import { MIN_PASSWORD_LENGTH, type ChangePasswordResult } from '@/hooks/use-change-password'
 import { InlineError } from './inline-error'
 
 const FAILURE_MESSAGES: Record<Exclude<ChangePasswordResult, 'changed'>, string> = {
@@ -29,14 +28,24 @@ const inputStyle: React.CSSProperties = {
   fontFamily: 'inherit',
 }
 
-export function ChangePasswordForm({ email, onClose }: { email: string; onClose: () => void }) {
+export function ChangePasswordForm({
+  email,
+  busy,
+  onSubmit,
+  onClose,
+}: {
+  email: string
+  busy: boolean
+  /** 変更できたときの表示と後始末は呼び出し元が行う。失敗はこのフォームに表示する */
+  onSubmit: (currentPassword: string, newPassword: string) => Promise<ChangePasswordResult>
+  onClose: () => void
+}) {
   const t = useT()
   const id = React.useId()
   const [current, setCurrent] = React.useState('')
   const [next, setNext] = React.useState('')
   const [confirmation, setConfirmation] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
-  const [busy, setBusy] = React.useState(false)
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -48,20 +57,12 @@ export function ChangePasswordForm({ email, onClose }: { email: string; onClose:
       setError(t('The new passwords do not match.'))
       return
     }
-    setBusy(true)
     setError(null)
     try {
-      const result = await changePassword(email, current, next)
-      if (result !== 'changed') {
-        setError(t(FAILURE_MESSAGES[result]))
-        return
-      }
-      toast.success(t('Password changed'))
-      onClose()
+      const result = await onSubmit(current, next)
+      if (result !== 'changed') setError(t(FAILURE_MESSAGES[result]))
     } catch {
       setError(t(FAILURE_MESSAGES.failed))
-    } finally {
-      setBusy(false)
     }
   }
 
