@@ -1202,7 +1202,7 @@ export const KO_MESSAGES: Record<string, string> = {
   'Add tags…': '태그 추가…',
   'Delete tag': '태그 삭제',
   'Delete "{name}". It is also removed from every project that has it.': '"{name}"을(를) 삭제합니다. 이 태그가 있는 모든 프로젝트에서도 제거됩니다.',
-  'e.g. Ice climbing, free climbing…': '예: 아이스 클라이밍, 프리 클라이밍…',
+  'e.g. Internal, client work…': '예: 사내, 고객용…',
   'Manage tags that show what each project is about. A project can have more than one tag.': '프로젝트의 내용을 알 수 있는 태그를 관리합니다. 한 프로젝트에 여러 태그를 붙일 수 있습니다.',
   'No tags yet.': '아직 태그가 없습니다.',
   'No tags yet. Add them in Settings > Project tags.': '아직 태그가 없습니다. 설정의 "프로젝트 태그"에서 추가할 수 있습니다.',

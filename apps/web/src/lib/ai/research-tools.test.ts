@@ -49,9 +49,11 @@ describe('AI横断調査toolの信頼境界', () => {
       workspaceId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
       userId: 'ffffffff-ffff-4fff-8fff-ffffffffffff',
       includeArchived: null,
+      tagNames: ['アイス'],
+      onlyTagged: null,
       limit: 1,
     })
-    expect(parsed).toEqual({ includeArchived: null, limit: 1 })
+    expect(parsed).toEqual({ includeArchived: null, tagNames: ['アイス'], onlyTagged: null, limit: 1 })
 
     await tools.list_projects.execute?.(parsed, {
       toolCallId: 'tool-1',
@@ -59,6 +61,8 @@ describe('AI横断調査toolの信頼境界', () => {
     })
     expect(mockListResearchProjects).toHaveBeenCalledWith(CTX, {
       includeArchived: undefined,
+      tagNames: ['アイス'],
+      onlyTagged: undefined,
       limit: 1,
     })
   })
@@ -128,6 +132,8 @@ describe('AI横断調査toolの信頼境界', () => {
     const { createResearchTools } = await import('./research-tools')
     const result = await createResearchTools(CTX).list_projects.execute?.({
       includeArchived: null,
+      tagNames: null,
+      onlyTagged: null,
       limit: null,
     }, {
       toolCallId: 'tool-2',

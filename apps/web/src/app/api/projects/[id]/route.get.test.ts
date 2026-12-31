@@ -27,6 +27,12 @@ vi.mock('@/lib/permissions', () => ({
   requireRole: vi.fn(),
 }))
 
+vi.mock('@/lib/project-tags', () => ({
+  getProjectTagsByProjectIds: vi.fn(async (ids: string[]) =>
+    new Map(ids.map((id) => [id, [{ id: 'tag', name: 'アイスクライミング', color: 'blue' }]])),
+  ),
+}))
+
 vi.mock('@cairn/db', () => ({
   db: mockDb,
   channels: {
@@ -90,7 +96,7 @@ describe('GET /api/projects/[id]', () => {
     mockRequireProjectAccess.mockResolvedValue(null)
   })
 
-  it('Generalチャンネルだけをプロジェクトの投稿先として返す', async () => {
+  it('Generalチャンネルだけを投稿先とし、付いているタグも返す', async () => {
     const chain = selectChain([
       {
         id: PROJECT_ID,
@@ -116,7 +122,10 @@ describe('GET /api/projects/[id]', () => {
     })
 
     expect(response.status).toBe(200)
-    await expect(response.json()).resolves.toMatchObject({ channelId: CHANNEL_ID })
+    await expect(response.json()).resolves.toMatchObject({
+      channelId: CHANNEL_ID,
+      tags: [{ id: 'tag', name: 'アイスクライミング', color: 'blue' }],
+    })
     expect(drizzle.isNull).toHaveBeenCalledWith('channels.milestoneId')
   })
 })

@@ -20,7 +20,7 @@ const CONFIG: LabelSettingsConfig = {
     add: 'Add tag',
     list: 'Tag list',
     name: 'Tag name',
-    placeholder: 'e.g. Ice climbing, free climbing…',
+    placeholder: 'e.g. Internal, client work…',
     empty: 'No tags yet.',
     adminOnly: 'Only admins can add, edit, or delete tags.',
     deleteTitle: 'Delete tag',
