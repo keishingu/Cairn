@@ -69,6 +69,18 @@ describe('apiFetch', () => {
     expect(mockRefreshSession).toHaveBeenCalledTimes(2)
   })
 
+  it('401 の確認と、呼び出し元の更新（WebView の引き継ぎ）を1回にまとめ、同じ結果を返す', async () => {
+    const session = { access_token: 'token', user: { id: 'user-1' } } as Session
+    const refreshed = { data: { session }, error: null }
+    mockRefreshSession.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(refreshed), 0)))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })))
+    const { apiFetch, refreshSessionOnce } = await import('./api-fetch')
+
+    await apiFetch('/api/auth/webview-handoff', { method: 'POST' }, session)
+    await expect(refreshSessionOnce()).resolves.toBe(refreshed)
+    expect(mockRefreshSession).toHaveBeenCalledOnce()
+  })
+
   it('選択先が変わっていても明示された送信元ワークスペースを使う', async () => {
     mockGetSelectedWorkspace.mockResolvedValue('workspace-b')
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}'))

@@ -129,16 +129,18 @@ export async function exchangeOidcAuthorizationCode(input: {
     ) {
       return null
     }
+    // 再利用されたときに usedAt からトークンの期限を求めるため、同じ時刻から決める
+    const usedAt = new Date()
     await tx
       .update(oidcAuthorizationCodes)
-      .set({ usedAt: new Date() })
+      .set({ usedAt })
       .where(and(eq(oidcAuthorizationCodes.id, row.id), isNull(oidcAuthorizationCodes.usedAt)))
     await tx.insert(oidcAccessTokens).values({
       clientId: row.clientId,
       userId: row.userId,
       scope: row.scope,
       tokenHash: accessToken.hash,
-      expiresAt: new Date(Date.now() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000),
+      expiresAt: new Date(usedAt.getTime() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000),
     })
     return row
   })

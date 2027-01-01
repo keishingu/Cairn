@@ -47,13 +47,14 @@ export function ChangePasswordForm({
   const [confirmation, setConfirmation] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
 
-  const validationMessage =
+  const validation =
     next && next.length < MIN_PASSWORD_LENGTH
-      ? t('Password must be at least 8 characters.')
+      ? { field: 'new', message: t('Password must be at least 8 characters.') }
       : confirmation && next !== confirmation
-        ? t('The new passwords do not match.')
+        ? { field: 'confirm', message: t('The new passwords do not match.') }
         : null
-  const invalid = !current || !next || !confirmation || validationMessage !== null
+  const message = validation?.message ?? error
+  const invalid = !current || !next || !confirmation || validation !== null
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -92,6 +93,8 @@ export function ChangePasswordForm({
             value={field.value}
             autoComplete={field.autoComplete}
             disabled={busy}
+            aria-invalid={validation?.field === field.key || undefined}
+            aria-describedby={validation?.field === field.key ? `${id}-error` : undefined}
             onChange={(event) => field.set(event.target.value)}
             style={inputStyle}
           />
@@ -100,7 +103,7 @@ export function ChangePasswordForm({
       <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-3)', lineHeight: 1.5 }}>
         {t('Changing the password signs you out on all other devices and in the mobile app.')}
       </p>
-      {(validationMessage ?? error) && <InlineError>{validationMessage ?? error}</InlineError>}
+      {message && <div id={`${id}-error`}><InlineError>{message}</InlineError></div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
         <button type="submit" className="btn btn-primary" disabled={busy || invalid}>

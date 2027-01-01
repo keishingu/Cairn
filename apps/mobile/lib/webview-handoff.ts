@@ -1,5 +1,5 @@
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
-import { apiFetch } from './api-fetch'
+import { apiFetch, refreshSessionOnce } from './api-fetch'
 import { supabase } from './supabase'
 
 type HandoffResult =
@@ -16,7 +16,7 @@ export async function requestWebViewHandoff(): Promise<HandoffResult> {
   let response = await request(session)
   if (response.status === 401) {
     // Cookie の失効だけでネイティブを更新しない。Bearer が拒否されたときだけ更新を試す。
-    ;({ data: { session }, error } = await supabase.auth.refreshSession())
+    ;({ data: { session }, error } = await refreshSessionOnce())
     if (!session) {
       return { status: error && isAuthRetryableFetchError(error) ? 'failed' : 'signed-out' }
     }

@@ -1319,6 +1319,7 @@ export const KO_MESSAGES: Record<string, string> = {
   'Too many attempts. Wait a while and try again.': '시도 횟수가 너무 많습니다. 잠시 후 다시 시도해 주세요.',
   'Could not change the password. Please try again.': '비밀번호를 변경하지 못했습니다. 다시 시도해 주세요.',
   'The new passwords do not match.': '새 비밀번호가 일치하지 않습니다.',
+  'Claude declined to answer this request. Rephrase it or switch the chat model and try again.': 'Claude가 이 요청에 대한 답변을 거절했습니다. 표현을 바꾸거나 채팅 모델을 변경해 다시 시도해 주세요.',
   'Could not create the AI response. Wait a while and try again.': 'AI 답변을 만들지 못했습니다. 잠시 후 다시 시도해 주세요.',
   'Password changed': '비밀번호를 변경했습니다',
   'Current password': '현재 비밀번호',

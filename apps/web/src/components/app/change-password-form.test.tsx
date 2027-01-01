@@ -27,12 +27,14 @@ describe('ChangePasswordForm', () => {
   })
 
   it.each([
-    ['短すぎる', 'short', 'short', 'パスワードは8文字以上で入力してください'],
-    ['確認と一致しない', 'new-password', 'new-passwerd', '新しいパスワードが一致しません。'],
-  ])('新しいパスワードが%sなら理由を表示し、保存できない', async (_label, next, confirmation, message) => {
+    ['短すぎる', 'short', 'short', 'パスワードは8文字以上で入力してください', '新しいパスワード（8文字以上）'],
+    ['確認と一致しない', 'new-password', 'new-passwerd', '新しいパスワードが一致しません。', '新しいパスワード（確認）'],
+  ])('新しいパスワードが%sなら理由を表示し、保存できない', async (_label, next, confirmation, message, field) => {
     await submit('old-password', next, confirmation)
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(screen.getByLabelText(field)).toBeInvalid()
+    expect(screen.getByLabelText(field)).toHaveAccessibleDescription(message)
     expect(onSubmit).not.toHaveBeenCalled()
   })
 

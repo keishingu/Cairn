@@ -9,8 +9,8 @@ const { getSession, refreshSession, signOut, apiFetch } = vi.hoisted(() => ({
   apiFetch: vi.fn(),
 }))
 
-vi.mock('./supabase', () => ({ supabase: { auth: { getSession, refreshSession, signOut } } }))
-vi.mock('./api-fetch', () => ({ apiFetch }))
+vi.mock('./supabase', () => ({ supabase: { auth: { getSession, signOut } } }))
+vi.mock('./api-fetch', () => ({ apiFetch, refreshSessionOnce: refreshSession }))
 
 const session = { access_token: 'native-fixture' } as Session
 

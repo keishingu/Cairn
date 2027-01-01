@@ -25,6 +25,7 @@ import {
   type PreparedAttachment,
 } from '@/lib/ai/attachments'
 import { answerMaxSteps } from '@/lib/ai/final-answer-middleware'
+import { ClaudeRefusalError } from '@/lib/ai/anthropic-compat-middleware'
 import { AI_RESEARCH_LIMITS } from '@/lib/ai/research'
 import { translate } from '@cairn/shared'
 import { readRequestLocale } from '@/lib/i18n/request-locale'
@@ -732,6 +733,9 @@ export async function POST(req: Request, { params }: RouteContext) {
       // AI SDK のエラー文は、会話から作られたツールの引数や外部 API の応答を含むため、種類だけを記録する
       const isAiSdkError = err instanceof Error && err.name.startsWith('AI_')
       console.error('[AI chat] stream failed:', isAiSdkError ? { name: err.name, statusCode: 'statusCode' in err ? err.statusCode : undefined } : err)
+      if (err instanceof ClaudeRefusalError) {
+        return translate(locale, 'Claude declined to answer this request. Rephrase it or switch the chat model and try again.')
+      }
       return translate(locale, 'Could not create the AI response. Wait a while and try again.')
     },
   })
