@@ -6,6 +6,8 @@
 import React from 'react'
 import { useRouter } from 'next/navigation'
 import { useT } from '@/components/locale-provider'
+import { serializePreferenceCookie } from '@cairn/shared'
+import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
 
 export default function OnboardingPage() {
   const t = useT()
@@ -36,7 +38,7 @@ export default function OnboardingPage() {
 
     // 作成したワークスペースをアクティブに設定してフルリロード（キャッシュ破棄）
     if (body.workspaceId) {
-      document.cookie = `cairn_workspace_id=${body.workspaceId}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+      document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, body.workspaceId)
     }
 
     router.push('/onboarding/invite')

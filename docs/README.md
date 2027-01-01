@@ -13,6 +13,7 @@
 | 通知・未読・Push・Realtime | `notification-design.md`（現行） | `archive/notification-ux-redesign.md`（再設計の経緯。Phase 4〜5 は構想） |
 | モバイル（Expo） | `../apps/mobile/AGENTS.md`、`mobile-app.md`（現行の設計判断） | `mobile-internal-distribution.md`（配布・オフライン基盤）、`mobile-webview-auth-handoff.md`（WebView 認証）、`app-store-submission.md`（App Store 提出）、`play-store-submission.md`（Google Play 提出） |
 | デプロイ・リリース・本番設定 | `production-deployment.md`（現行） | `resend-email-provider.md`（認証メールの SMTP 配送） |
+| 認証・Cookie・アップロード検証・脆弱性対応 | `security-policy.md`（現行。総当たり対策の設定値、依存の修正期限と例外） | `production-deployment.md`（ダッシュボードの設定） |
 | プロフィール属性・メンバー表示 | `profile-attributes-design.md`（現行） | `user-deactivation-design.md`（非活性メンバー。実装済み） |
 | マイルストーン | `milestone-design.md`（実装状況・設計判断・残課題） | — |
 | 課金 | `billing-implementation-design.md`（Phase 1/2 実装済み） | `pricing-plan-design.md`（プラン意図）、`billing-minigame-design.md`（Phase 3 構想）、`prototypes/stone-stacking-sandbox.html` |

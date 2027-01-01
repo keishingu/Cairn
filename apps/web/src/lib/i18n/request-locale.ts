@@ -5,6 +5,7 @@ import { cookies, headers } from 'next/headers'
 import {
   LOCALE_PREFERENCE_COOKIE,
   parseLocalePreference,
+  readHostCookie,
   resolveLocale,
   type AppLocale,
   type LocalePreference,
@@ -16,7 +17,7 @@ export async function readRequestLocale(): Promise<{
 }> {
   const cookieStore = await cookies()
   const headerStore = await headers()
-  const preference = parseLocalePreference(cookieStore.get(LOCALE_PREFERENCE_COOKIE)?.value)
+  const preference = parseLocalePreference(readHostCookie((name) => cookieStore.get(name)?.value, LOCALE_PREFERENCE_COOKIE))
   return {
     preference,
     locale: resolveLocale(preference, headerStore.get('accept-language')),

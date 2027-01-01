@@ -167,7 +167,7 @@ PostHog は production の利用状況を収集するインフラ接続なので
 
 ### 5. 不正対策・スケール
 
-- Supabase Auth の **Attack Protection / CAPTCHA（hCaptcha・Turnstile）**、レート制限の見直し。
+- Supabase Auth の **Attack Protection / CAPTCHA（hCaptcha・Turnstile）**、レート制限、パスワード変更時の本人確認。設定値は [`security-policy.md`](./security-policy.md#パスワードの総当たり対策)。
 - **Compute スケール**: 初期は Micro。負荷が上がったら拡張（コネクション数・RAM/CPU）。
 - **バックアップ**: 重要度が上がったら PITR（Point-in-Time Recovery）アドオンを検討。
 

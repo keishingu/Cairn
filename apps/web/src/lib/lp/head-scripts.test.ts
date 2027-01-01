@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { hasSupabaseSessionCookie, injectLoggedInHomeRedirect, injectPublicPageHeadScripts } from './head-scripts'
+import { describe, expect, it, vi } from 'vitest'
+import { LEGACY_SESSION_DEADLINE } from '@/lib/supabase/session-cookie'
+import { injectLoggedInHomeRedirect, injectPublicPageHeadScripts } from './head-scripts'
 
 const HTML = '<html><head><title>x</title></head><body></body></html>'
 const env = (values: Record<string, string>) => values as unknown as NodeJS.ProcessEnv
@@ -34,15 +35,20 @@ describe('injectPublicPageHeadScripts', () => {
     expect(html).toContain('gtag/js?id=AW-1')
   })
 
-  it('ログイン済みのセッション Cookie があるときだけホームからアプリへ戻す判定になる', () => {
-    expect(hasSupabaseSessionCookie('sb-abc-auth-token=eyJ; other=1')).toBe(true)
-    expect(hasSupabaseSessionCookie('sb-abc-auth-token.0=chunk')).toBe(true)
-    expect(hasSupabaseSessionCookie('sb-abc-auth-token-code-verifier=xyz')).toBe(false)
-    expect(hasSupabaseSessionCookie('')).toBe(false)
-
+  it.each([
+    ['新しいセッション', '__Host-cairn-auth-token.0=chunk', LEGACY_SESSION_DEADLINE, true],
+    ['期限前の旧セッション', 'a=1; sb-abc-auth-token=eyJ', LEGACY_SESSION_DEADLINE - 1, true],
+    ['分割された旧セッション', 'sb-abc-auth-token.0=chunk', LEGACY_SESSION_DEADLINE - 1, true],
+    ['期限後の旧セッション', 'sb-abc-auth-token=eyJ', LEGACY_SESSION_DEADLINE, false],
+    ['新しい code verifier', '__Host-cairn-auth-token-code-verifier=x', LEGACY_SESSION_DEADLINE - 1, false],
+    ['旧名の code verifier', 'sb-abc-auth-token-code-verifier=xyz', LEGACY_SESSION_DEADLINE - 1, false],
+    ['Cookie なし', '', LEGACY_SESSION_DEADLINE - 1, false],
+  ])('ホームからアプリへ戻すのはセッション Cookie があるときだけ: %s', (_label, cookie, now, redirects) => {
     const html = injectLoggedInHomeRedirect(HTML)
-    expect(html).toContain("location.replace('/chats')")
-    expect(html.indexOf("location.replace('/chats')")).toBeLessThan(html.indexOf('</head>'))
+    const script = /<script>(.*)<\/script>\n<\/head>/.exec(html)?.[1]
+    const replace = vi.fn()
+    new Function('document', 'location', 'Date', script!)({ cookie }, { replace }, { now: () => now })
+    expect(replace.mock.calls).toEqual(redirects ? [['/chats']] : [])
   })
 
   it('head が無い HTML では計測を入れられないため例外にする', () => {

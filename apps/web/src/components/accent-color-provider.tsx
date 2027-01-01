@@ -5,6 +5,7 @@
 
 import React from 'react'
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID, ACCENT_STORAGE_KEY } from '@/lib/accent-presets'
+import { cookieValueFromHeader, readHostCookie, serializePreferenceCookie } from '@cairn/shared'
 
 type AccentColorContextType = {
   accentId: string
@@ -25,16 +26,16 @@ export function AccentColorProvider({ children }: { children: React.ReactNode })
 
   React.useEffect(() => {
     // Cookie はブラウザと PWA スタンドアロンで共有されるため localStorage より優先する
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)cairn-accent=([^;]+)/)
-    const stored = cookieMatch?.[1] ?? localStorage.getItem(ACCENT_STORAGE_KEY) ?? DEFAULT_ACCENT_ID
+    const saved = readHostCookie((name) => cookieValueFromHeader(document.cookie, name), 'cairn-accent')
+    const stored = saved ?? localStorage.getItem(ACCENT_STORAGE_KEY) ?? DEFAULT_ACCENT_ID
     localStorage.setItem(ACCENT_STORAGE_KEY, stored)
-    document.cookie = `cairn-accent=${stored};path=/;max-age=${60 * 60 * 24 * 365};SameSite=Lax`
+    document.cookie = serializePreferenceCookie('cairn-accent', stored)
     setAccentIdState(stored)
   }, [])
 
   function setAccentId(id: string) {
     localStorage.setItem(ACCENT_STORAGE_KEY, id)
-    document.cookie = `cairn-accent=${id};path=/;max-age=${60 * 60 * 24 * 365};SameSite=Lax`
+    document.cookie = serializePreferenceCookie('cairn-accent', id)
     setAccentIdState(id)
   }
 

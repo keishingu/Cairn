@@ -164,6 +164,9 @@ function buildIcal(
   return lines.join('\r\n')
 }
 
+// URL にトークンを含むため、エラーも含めて残さない
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
   const token = searchParams.get('token')
@@ -171,10 +174,10 @@ export async function GET(req: NextRequest) {
   const workspaceId = searchParams.get('workspaceId')
 
   if (!token) {
-    return new NextResponse('token is required', { status: 400 })
+    return new NextResponse('token is required', { status: 400, headers: NO_STORE })
   }
   if (!workspaceId) {
-    return new NextResponse('workspaceId is required', { status: 400 })
+    return new NextResponse('workspaceId is required', { status: 400, headers: NO_STORE })
   }
 
   try {
@@ -189,7 +192,7 @@ export async function GET(req: NextRequest) {
       .where(eq(profiles.icalToken, token))
 
     if (!profile) {
-      return new NextResponse('Invalid token', { status: 401 })
+      return new NextResponse('Invalid token', { status: 401, headers: NO_STORE })
     }
 
     const userId = profile.id
@@ -209,7 +212,7 @@ export async function GET(req: NextRequest) {
       )
 
     if (!membership) {
-      return new NextResponse('No workspace found', { status: 404 })
+      return new NextResponse('No workspace found', { status: 404, headers: NO_STORE })
     }
 
     let rows: ProjectRow[]
@@ -218,7 +221,7 @@ export async function GET(req: NextRequest) {
     if (scope === 'workspace') {
       const canReadWorkspaceCalendar = membership.role === 'owner' || membership.role === 'admin'
       if (!canReadWorkspaceCalendar) {
-        return new NextResponse('Forbidden', { status: 403 })
+        return new NextResponse('Forbidden', { status: 403, headers: NO_STORE })
       }
 
       rows = await db
@@ -302,11 +305,11 @@ export async function GET(req: NextRequest) {
       headers: {
         'Content-Type': 'text/calendar; charset=utf-8',
         'Content-Disposition': 'inline; filename="cairn.ics"',
-        'Cache-Control': 'no-cache',
+        ...NO_STORE,
       },
     })
   } catch (err) {
     console.error('[/api/calendar/ical GET]', err)
-    return new NextResponse('Internal server error', { status: 500 })
+    return new NextResponse('Internal server error', { status: 500, headers: NO_STORE })
   }
 }

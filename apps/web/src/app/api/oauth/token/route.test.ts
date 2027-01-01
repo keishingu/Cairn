@@ -173,7 +173,7 @@ describe('OAuth token endpoint', () => {
     expect(mockInsertValues).not.toHaveBeenCalled()
   })
 
-  it('認可コードの再利用を拒否する', async () => {
+  it('認可コードの再利用を拒否し、発行済みトークンの接続ごと失効する', async () => {
     state.selectedRow = { ...codeRow(), usedAt: new Date() }
     const { POST } = await import('./route')
     const response = await POST(
@@ -187,7 +187,24 @@ describe('OAuth token endpoint', () => {
       }),
     )
     await expect(response.json()).resolves.toMatchObject({ error: 'invalid_grant' })
+    expect(mockUpdateSet).toHaveBeenCalledWith({ revokedAt: expect.any(Date) })
     expect(mockInsertValues).not.toHaveBeenCalled()
+  })
+
+  it('別のクライアントが使用済みコードを送っても、接続を失効させない', async () => {
+    state.selectedRow = { ...codeRow(), usedAt: new Date() }
+    const { POST } = await import('./route')
+    await POST(
+      tokenRequest({
+        grant_type: 'authorization_code',
+        client_id: 'client-2',
+        code: 'cairn_oauth_code_test',
+        redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+        code_verifier: verifier,
+        resource: 'https://develop.oss-cairn.com/api/mcp',
+      }),
+    )
+    expect(mockUpdateSet).not.toHaveBeenCalled()
   })
 
   it('refresh tokenをローテーションする', async () => {

@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
+import { serializePreferenceCookie } from '@cairn/shared'
 
 function isSafeRedirect(path: string): boolean {
   return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')
@@ -65,7 +66,7 @@ function MobileHandoffInner() {
     // ネイティブで選んだ workspace を WebView の独立セッションにも引き継ぐ。
     // UUID 以外は Cookie に書き込まず、サーバー側でも active membership を再検証する。
     if (isWorkspaceId(workspaceId)) {
-      document.cookie = `${WORKSPACE_COOKIE}=${workspaceId}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+      document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, workspaceId)
     }
 
     // router.replace() は RSC フェッチを発生させ、ミドルウェアが Cookie を

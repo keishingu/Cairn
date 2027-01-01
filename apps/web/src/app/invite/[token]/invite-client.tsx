@@ -10,6 +10,8 @@ import { formatAppDate } from '@cairn/shared'
 import { createClient } from '@/lib/supabase/client'
 import { useLocale, useT } from '@/components/locale-provider'
 import { Icon } from '@/components/app/primitives'
+import { serializePreferenceCookie } from '@cairn/shared'
+import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
 
 interface InviteInfo {
   workspaceName: string
@@ -72,7 +74,7 @@ export default function InviteClient({ token, info }: { token: string; info: Inv
     }
     // 参加したワークスペースをアクティブに設定してフルリロード（キャッシュ破棄）
     if (data.workspaceId) {
-      document.cookie = `cairn_workspace_id=${data.workspaceId}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+      document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, data.workspaceId)
     }
     window.location.href = '/chats'
   }

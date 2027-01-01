@@ -9,6 +9,7 @@ import { z } from 'zod'
 import type { AiAutomationKind, AiPendingActionType } from '@cairn/db'
 import type { AuthContext } from '@/lib/get-auth-context'
 import { workspaceMemberDisplayName } from '@/lib/workspace-member-display-name'
+import { isUniqueViolation } from '@/lib/db-error'
 import {
   canonicalizeInstructionReferences,
   hasOnlyValidReferences,
@@ -153,11 +154,6 @@ async function getAutomation(ctx: AuthContext, id: string): Promise<AutomationDt
   const [automation] = await selectAutomations(ctx, id)
   if (!automation) throw new AutomationError(404, 'オートメーションが見つかりません')
   return automation
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: unknown; cause?: { code?: unknown } } | null)
-  return code?.code === '23505' || code?.cause?.code === '23505'
 }
 
 export async function createAutomation(

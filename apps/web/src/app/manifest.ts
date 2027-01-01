@@ -3,14 +3,15 @@
 
 import type { MetadataRoute } from 'next'
 import { cookies } from 'next/headers'
-import { translate } from '@cairn/shared'
+import { readHostCookie, translate } from '@cairn/shared'
 import { ACCENT_PRESETS, DEFAULT_ACCENT_ID } from '@/lib/accent-presets'
 import { readRequestLocale } from '@/lib/i18n/request-locale'
 
 export default async function manifest(): Promise<MetadataRoute.Manifest> {
   const cookieStore = await cookies()
-  const accentCookie = cookieStore.get('cairn-accent')?.value ?? DEFAULT_ACCENT_ID
-  const themeCookie  = cookieStore.get('cairn-theme')?.value ?? 'dark'
+  const readCookie = (name: string) => readHostCookie((key) => cookieStore.get(key)?.value, name)
+  const accentCookie = readCookie('cairn-accent') ?? DEFAULT_ACCENT_ID
+  const themeCookie  = readCookie('cairn-theme') ?? 'dark'
 
   const accent = ACCENT_PRESETS.find(p => p.id === accentCookie) ? accentCookie : DEFAULT_ACCENT_ID
   const theme  = themeCookie === 'light' ? 'light' : 'dark'

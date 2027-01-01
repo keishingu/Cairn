@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { getAuthContext } from '@/lib/get-auth-context'
 import { requireRole } from '@/lib/permissions'
 import type { WorkspaceCoverPhoto } from '@cairn/db'
+import { CONTENT_MISMATCH_ERROR, verifiedMimeType } from '@/lib/attachments/verify-content'
 
 export type { WorkspaceCoverPhoto }
 
@@ -80,11 +81,15 @@ export async function POST(req: Request) {
     const storagePath = `${ctx.workspaceId}/${photoId}.${ext}`
 
     const buffer = await file.arrayBuffer()
+    const contentType = verifiedMimeType(new Uint8Array(buffer), file.type)
+    if (!contentType || !ALLOWED_MIME_TYPES.has(contentType)) {
+      return NextResponse.json({ error: CONTENT_MISMATCH_ERROR }, { status: 400 })
+    }
     const supabase = createServiceRoleClient()
 
     const { error: uploadError } = await supabase.storage
       .from(COVERS_BUCKET)
-      .upload(storagePath, buffer, { contentType: file.type, upsert: false })
+      .upload(storagePath, buffer, { contentType, upsert: false })
 
     if (uploadError) {
       console.error('[/api/workspaces/cover-photos] Storage upload failed:', uploadError)

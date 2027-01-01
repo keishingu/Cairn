@@ -1,6 +1,8 @@
 // Copyright 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+import { cookieValueFromHeader, readHostCookie } from './cookies'
+
 export const APP_LOCALES = ['ja', 'en', 'ko'] as const
 export type AppLocale = (typeof APP_LOCALES)[number]
 
@@ -96,10 +98,10 @@ export function resolveLocale(preference: LocalePreference, acceptLanguage: stri
 
 export function readLocalePreferenceCookie(cookieHeader: string | null | undefined): LocalePreference {
   if (!cookieHeader) return DEFAULT_LOCALE_PREFERENCE
-  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${LOCALE_PREFERENCE_COOKIE}=([^;]*)`))
-  if (!match?.[1]) return DEFAULT_LOCALE_PREFERENCE
+  const value = readHostCookie((name) => cookieValueFromHeader(cookieHeader, name), LOCALE_PREFERENCE_COOKIE)
+  if (!value) return DEFAULT_LOCALE_PREFERENCE
   try {
-    return parseLocalePreference(decodeURIComponent(match[1]))
+    return parseLocalePreference(decodeURIComponent(value))
   } catch {
     return DEFAULT_LOCALE_PREFERENCE
   }

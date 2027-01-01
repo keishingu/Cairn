@@ -1,6 +1,13 @@
+import { clearSignedInStorage } from '@/lib/storage-keys'
 import { createClient } from './client'
 
 export async function signOutCurrentSession(): Promise<boolean> {
+  const ok = await endSession()
+  if (ok && typeof window !== 'undefined') clearSignedInStorage()
+  return ok
+}
+
+async function endSession(): Promise<boolean> {
   try {
     const { auth } = createClient()
     const { error } = await auth.signOut({ scope: 'local' })

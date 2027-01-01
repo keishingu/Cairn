@@ -108,6 +108,17 @@ export async function exchangeOidcAuthorizationCode(input: {
       .where(eq(oidcAuthorizationCodes.codeHash, hashOAuthValue(input.code)))
       .limit(1)
       .for('update', { of: oidcAuthorizationCodes })
+    // 使用済みのコードが再び届いたら、コードが漏れた可能性がある。先に発行したアクセストークンも失効させる。
+    // どのコードで発行したかは持たないので、同じ利用者・同じアプリのものをまとめて消す。
+    // そのコードのトークンが期限切れなら消すものは無く、後のログインのトークンを巻き込まないよう何もしない
+    if (row?.usedAt && row.clientId === input.clientId) {
+      if (row.usedAt.getTime() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000 > Date.now()) {
+        await tx
+          .delete(oidcAccessTokens)
+          .where(and(eq(oidcAccessTokens.clientId, row.clientId), eq(oidcAccessTokens.userId, row.userId)))
+      }
+      return null
+    }
     if (
       !row ||
       row.usedAt ||
@@ -118,16 +129,18 @@ export async function exchangeOidcAuthorizationCode(input: {
     ) {
       return null
     }
+    // 再利用されたときに usedAt からトークンの期限を求めるため、同じ時刻から決める
+    const usedAt = new Date()
     await tx
       .update(oidcAuthorizationCodes)
-      .set({ usedAt: new Date() })
+      .set({ usedAt })
       .where(and(eq(oidcAuthorizationCodes.id, row.id), isNull(oidcAuthorizationCodes.usedAt)))
     await tx.insert(oidcAccessTokens).values({
       clientId: row.clientId,
       userId: row.userId,
       scope: row.scope,
       tokenHash: accessToken.hash,
-      expiresAt: new Date(Date.now() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000),
+      expiresAt: new Date(usedAt.getTime() + OIDC_ACCESS_TOKEN_TTL_SECONDS * 1000),
     })
     return row
   })

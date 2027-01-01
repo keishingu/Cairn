@@ -7,6 +7,7 @@ import React from 'react'
 import { useRouter } from 'next/navigation'
 import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
 import { useT } from '@/components/locale-provider'
+import { serializePreferenceCookie } from '@cairn/shared'
 
 export default function NewWorkspacePage() {
   const t = useT()
@@ -36,7 +37,7 @@ export default function NewWorkspacePage() {
     }
 
     if (body.workspaceId) {
-      document.cookie = `${WORKSPACE_COOKIE}=${body.workspaceId}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+      document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, body.workspaceId)
     }
     // キャッシュをすべて破棄するためフルリロード
     window.location.href = '/chats'

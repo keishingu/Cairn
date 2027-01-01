@@ -40,8 +40,23 @@ export const STORAGE_KEYS = {
 
 export type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS]
 
+const CHAT_DRAFT_PREFIX = 'cairn:chat_draft_'
 /** チャンネル別の未送信ドラフトキー (cairn:chat_draft_<channelId>) */
-export const chatDraftKey = (channelId: string) => `cairn:chat_draft_${channelId}` as const
+export const chatDraftKey = (channelId: string) => `${CHAT_DRAFT_PREFIX}${channelId}` as const
+
+/** 本人のデータ（未送信の下書き・開いていたチャンネル）を消す。ログアウト後の端末に残さない。表示設定は残す */
+export function clearSignedInStorage(): void {
+  try {
+    const storage = window.localStorage
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    for (const key of keys) {
+      if (key?.startsWith(CHAT_DRAFT_PREFIX) || key === STORAGE_KEYS.chat_last_channel_id) storage.removeItem(key)
+    }
+  } catch (error) {
+    // ブラウザの設定で保存領域を使えないとき。ログアウトは済んでいるので止めない
+    console.error('[clearSignedInStorage] failed:', error)
+  }
+}
 
 /** プロジェクト別の完了済みマイルストーン折りたたみ状態 */
 /** チャット一覧のセクション別の並び順 */

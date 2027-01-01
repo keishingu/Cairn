@@ -5,6 +5,8 @@
 // ログイン後のアプリ画面には入れない。どちらも環境変数が無ければ何も差し込まないため、
 // ローカル・プレビュー・セルフホストでは計測しない。
 
+import { LEGACY_SESSION_DEADLINE } from '@/lib/supabase/session-cookie'
+
 function jsonForScript(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c')
 }
@@ -36,17 +38,15 @@ function googleAdsTagScript(env: NodeJS.ProcessEnv): string {
 export const PUBLIC_PAGE_CACHE_CONTROL = 'public, s-maxage=3600, stale-while-revalidate=86400'
 
 // ログイン済みの `/` は Middleware を通さず、共有キャッシュの HTML に載せたスクリプトで /chats へ戻す。
-// Supabase のセッション Cookie（sb-…-auth-token と分割された .0）だけを見る。OAuth 途中の code-verifier では戻さない。
-const SUPABASE_SESSION_COOKIE = String.raw`(?:^|; )sb-[^=;]*-auth-token(?:\.\d+)?=`
-
-export function hasSupabaseSessionCookie(cookieHeader: string): boolean {
-  return new RegExp(SUPABASE_SESSION_COOKIE).test(cookieHeader)
-}
+// セッション Cookie（cairn-auth-token と、引き継ぎの期限までは旧名の sb-…-auth-token。分割された .0 も含む）だけを見る。
+// OAuth 途中の code-verifier では戻さない。HTML はキャッシュされるため、期限はブラウザで開いた時刻で判定する。
+const SESSION_COOKIE = String.raw`(?:^|; )(?:__Host-)?cairn-auth-token(?:\.\d+)?=`
+const LEGACY_SESSION_COOKIE = String.raw`(?:^|; )sb-[^=;]*-auth-token(?:\.\d+)?=`
 
 export function injectLoggedInHomeRedirect(html: string): string {
   if (!html.includes('</head>')) throw new Error('公開ページの HTML に </head> がありません')
   const script =
-    `<script>(function(){try{if(new RegExp(${JSON.stringify(SUPABASE_SESSION_COOKIE)}).test(document.cookie))location.replace('/chats')}catch(e){}})()</script>\n`
+    `<script>(function(){try{var c=document.cookie;if(new RegExp(${JSON.stringify(SESSION_COOKIE)}).test(c)||Date.now()<${LEGACY_SESSION_DEADLINE}&&new RegExp(${JSON.stringify(LEGACY_SESSION_COOKIE)}).test(c))location.replace('/chats')}catch(e){}})()</script>\n`
   return html.replace('</head>', `${script}</head>`)
 }
 

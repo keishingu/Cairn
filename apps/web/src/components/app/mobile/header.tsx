@@ -12,6 +12,8 @@ import { useT } from '@/components/locale-provider'
 import { fetchWithAuth } from '@/lib/fetch-with-auth'
 import type { WorkspaceDto } from '@/app/api/workspaces/route'
 import type { WorkspaceListItemDto } from '@/app/api/workspaces/list/route'
+import { serializePreferenceCookie } from '@cairn/shared'
+import { WORKSPACE_COOKIE } from '@/lib/workspace-cookie'
 
 interface MobileHeaderProps {
   title: string
@@ -39,7 +41,7 @@ export function MobileHeader({ title, subtitle, onBack, right }: MobileHeaderPro
   })
 
   function switchWorkspace(id: string) {
-    document.cookie = `cairn_workspace_id=${id}; path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365}`
+    document.cookie = serializePreferenceCookie(WORKSPACE_COOKIE, id)
     setWsSwitcherOpen(false)
     window.location.href = '/chats'
   }

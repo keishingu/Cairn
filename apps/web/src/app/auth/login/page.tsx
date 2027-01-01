@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useT } from '@/components/locale-provider'
 import { SocialAuthButtons } from '../_components/social-auth-buttons'
+import { clearSignedInStorage } from '@/lib/storage-keys'
 
 export default function LoginPage() {
   return (
@@ -27,6 +28,9 @@ function LoginForm() {
   const accountDeleted = searchParams.get('accountDeleted') === '1'
   const callbackError = searchParams.get('error') === 'callback'
   const safeNextPath = nextPath?.startsWith('/') && !nextPath.startsWith('//') ? nextPath : null
+
+  // セッション切れなど、ログアウト操作を通らずにここへ来たときも前の人のデータを残さない
+  React.useEffect(() => clearSignedInStorage(), [])
 
   const [email, setEmail] = React.useState('')
   const [password, setPassword] = React.useState('')
