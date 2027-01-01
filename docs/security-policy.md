@@ -22,7 +22,8 @@
 ## セッションと Cookie
 
 - Cookie の名前と属性は `packages/shared/src/config/cookies.ts` と `apps/web/src/lib/supabase/session-cookie.ts` に集約する。本番は `Secure` と `__Host-` 接頭辞を必ず付ける（サブドメインや http から上書きされない）。http で開くローカル開発だけは付けない
-- 旧名の Cookie（`sb-…-auth-token` など）は、開いたときに新しい名前へ移す。移行のためだけの読み取りなので、全利用者のセッションが入れ替わったら削除してよい
+- 旧名のセッション Cookie（`sb-…-auth-token`）は、日本時間 2027-02-01 0:00（`LEGACY_SESSION_DEADLINE`）までは開いたときに新しい名前へ移し、以後は読まずに消す。旧名には `__Host-` の保護が無いため、期限を延ばさない。過ぎたら引き継ぎのコードを削除する
+- 言語・ワークスペースなど、セッション以外の旧名の Cookie も、新しい名前が無いときだけ読む
 - セッション Cookie に `HttpOnly` は付けない。ブラウザの Supabase クライアントが読む構成のため
 - **ログアウトとパスワード変更は、発行済みのアクセストークンにも効かせる**。JWT は期限まで署名検証を通るので、`getAuthContext()` が `auth.sessions` にセッションが残っているかを所属と同じクエリで確かめる。owner / admin は毎回、それ以外は最大30秒遅れる。購読中の Realtime は JWT の期限まで残る
 - 失効した端末は、API の 401 を受けてセッションの更新を試し、失効を確かめたら Cookie（モバイルは端末の保存）を消してログイン画面へ移る（`fetchWithAuth` / `apiFetch`）

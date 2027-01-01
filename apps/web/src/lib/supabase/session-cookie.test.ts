@@ -1,11 +1,18 @@
 // Copyright 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest'
-import { migrateLegacySessionCookies, readSessionCookies, sessionCookieOptions } from './session-cookie'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { LEGACY_SESSION_DEADLINE, migrateLegacySessionCookies, readSessionCookies, sessionCookieOptions } from './session-cookie'
 
 describe('セッション Cookie', () => {
   const secure = sessionCookieOptions(true)
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: LEGACY_SESSION_DEADLINE - 1 })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it('本番では __Host- 接頭辞と Secure を付ける', () => {
     expect(secure).toEqual({ name: '__Host-cairn-auth-token', path: '/', sameSite: 'lax', secure: true })
@@ -47,5 +54,14 @@ describe('セッション Cookie', () => {
     ])
     const current = [{ name: '__Host-cairn-auth-token', value: 'new' }, { name: 'sb-ref-auth-token', value: 'old' }]
     expect(readSessionCookies(current, secure.name)).toEqual(current)
+  })
+
+  it('期限を過ぎたら旧 Cookie を引き継がず、消すだけにする', () => {
+    vi.setSystemTime(LEGACY_SESSION_DEADLINE)
+    const legacy = [{ name: 'sb-ref-auth-token', value: 'old' }]
+    expect(readSessionCookies(legacy, secure.name)).toEqual(legacy)
+    expect(migrateLegacySessionCookies(legacy, secure).map(({ name, options }) => [name, options.maxAge])).toEqual([
+      ['sb-ref-auth-token', 0],
+    ])
   })
 })

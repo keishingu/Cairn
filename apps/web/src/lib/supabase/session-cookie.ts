@@ -21,12 +21,19 @@ export function sessionCookieOptions(secure: boolean = SECURE_COOKIES): CookieOp
 const LEGACY_SESSION_COOKIE = /^sb-[^=;]*?-auth-token(\.\d+)?$/
 
 /**
+ * 旧セッション Cookie を引き継ぐ期限（日本時間 2027-02-01 0:00）。旧名には `__Host-` の保護が無いため延ばさない。
+ * 過ぎたら読まずに消し、ログインし直してもらう
+ */
+export const LEGACY_SESSION_DEADLINE = Date.parse('2027-02-01T00:00:00+09:00')
+
+/**
  * 旧名の Cookie を新しい名前として読む。API は Middleware を通らないため、移行前のタブから届くリクエストに使う
  */
 export function readSessionCookies(
   cookies: Array<{ name: string; value: string }>,
   targetName: string = sessionCookieOptions().name,
 ): Array<{ name: string; value: string }> {
+  if (Date.now() >= LEGACY_SESSION_DEADLINE) return cookies
   if (cookies.some(({ name }) => name === targetName || name.startsWith(`${targetName}.`))) return cookies
   return cookies.map((cookie) => {
     const match = LEGACY_SESSION_COOKIE.exec(cookie.name)
@@ -39,7 +46,7 @@ type CookieChange = { name: string; value: string; options: CookieOptions }
 /**
  * 既定名で保存された旧セッション Cookie を新しい名前へ移す変更の一覧。旧 Cookie は消す
  * （両方残すと同じ更新トークンが二重に使われ、セッションごと失効する）。
- * 新しい名前の Cookie が既にあれば、旧 Cookie を消すだけにする
+ * 新しい名前の Cookie が既にあるか、引き継ぎの期限を過ぎていれば、旧 Cookie を消すだけにする
  */
 export function migrateLegacySessionCookies(
   cookies: ReadonlyArray<{ name: string; value: string }>,
@@ -47,12 +54,13 @@ export function migrateLegacySessionCookies(
 ): CookieChange[] {
   const { name: targetName, ...attributes } = target
   const migrated = cookies.some(({ name }) => name === targetName || name.startsWith(`${targetName}.`))
+  const carryOver = !migrated && Date.now() < LEGACY_SESSION_DEADLINE
   const changes: CookieChange[] = []
   for (const { name, value } of cookies) {
     const match = LEGACY_SESSION_COOKIE.exec(name)
     if (!match) continue
     // @supabase/ssr の既定と同じ 400 日
-    if (!migrated) changes.push({ name: `${targetName}${match[1] ?? ''}`, value, options: { ...attributes, maxAge: 400 * 24 * 60 * 60 } })
+    if (carryOver) changes.push({ name: `${targetName}${match[1] ?? ''}`, value, options: { ...attributes, maxAge: 400 * 24 * 60 * 60 } })
     changes.push({ name, value: '', options: { path: '/', sameSite: 'lax', maxAge: 0 } })
   }
   return changes
